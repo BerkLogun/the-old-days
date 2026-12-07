@@ -9,10 +9,10 @@ extends Node3D
 ## catches, when smoke is exhaled); subclasses decide how hands and arms move:
 ## FirstPersonItems (your own view) and ThirdPersonItems (everyone else's).
 
-const CIGARETTE_SCENE: PackedScene = preload("res://scenes/items/cigarette.tscn")
-const BEER_CAN_SCENE: PackedScene = preload("res://scenes/items/beer_can.tscn")
-const LIGHTER_SCENE: PackedScene = preload("res://scenes/items/lighter.tscn")
-const EXHALE_SCENE: PackedScene = preload("res://scenes/items/exhale_smoke.tscn")
+const CIGARETTE_SCENE: PackedScene = preload("res://game/items/cigarette/cigarette.tscn")
+const BEER_CAN_SCENE: PackedScene = preload("res://game/items/beer/beer_can.tscn")
+const LIGHTER_SCENE: PackedScene = preload("res://game/items/lighter/lighter.tscn")
+const EXHALE_SCENE: PackedScene = preload("res://game/items/cigarette/exhale_smoke.tscn")
 
 # Moments within the lighting / drag / sip animations (seconds from start).
 const LIGHTER_ON_AT := 0.45

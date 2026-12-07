@@ -76,6 +76,9 @@ port forwarding, CGNAT and the Tailscale / ZeroTier route.
 # Multi-instance connection test (5 real processes, about a minute)
 tests/run_multiplayer_test.sh
 
+# The whole suite: the local test and the four network tests here (about 4 minutes)
+tests/run_all.sh
+
 # Movement / animation sync test (3 real processes, about 40 s)
 tests/run_sync_test.sh
 
@@ -119,35 +122,34 @@ tools/export_release.sh --macos   # also build/TheOldDays-<version>-macos.zip
   and smoking (`tests/run_lan_test.sh` prints it).
 - Join addresses may be IPv4, IPv6 or host names (ENet resolves them). IPv6 play over
   the internet would avoid CGNAT, but is untested.
-- ENet code lives only in the "Transport" section of `scripts/networking/network.gd`,
+- ENet code lives only in the "Transport" section of `game/network/network.gd`,
   so Steam networking or a relay can replace it later.
 
 Tuning (Player scene / script, inspector): `walk_speed`, `sprint_speed`, `jump_velocity`,
 acceleration, `mouse_sensitivity`, `eye_height`, `view_bob_amount`.
-Items: durations and counts at the top of `scripts/interaction/player_items.gd`; first-person
-hand poses in `scripts/items/first_person_items.gd`; third-person hand targets in
-`scripts/player/player_animator.gd`; timing inside the animations (flame on, ember
-catches, hand lowers) in `scripts/items/held_item_presenter.gd`.
+Items: durations and counts at the top of `game/items/player_items.gd`; first-person
+hand poses in `game/items/first_person_items.gd`; third-person hand targets in
+`game/player/player_animator.gd`; timing inside the animations (flame on, ember
+catches, hand lowers) in `game/items/held_item_presenter.gd`.
 
 ## Layout
 
 | Path | Contents |
 |---|---|
-| `scenes/main/` | App root: low-res 3D viewport + UI layer, menu/world switching |
-| `scenes/main_menu/` | Host / Join menu (UI only, emits signals) |
-| `scenes/player/` | Player (CharacterBody3D): body, first-person hands, items, sync |
-| `scenes/items/` | Cigarette, lighter, beer can, breathed-out smoke |
-| `scenes/ui/` | In-game HUD (crosshair, key hints, messages) |
-| `scenes/world/` | Greybox test world |
-| `scripts/` | Scripts, mirroring `scenes/` by area |
-| `scripts/networking/` | `Network` autoload (sessions, roster), `PlayerSpawner`, `PlayerSync` |
-| `scripts/interaction/` | `PlayerItems` (host-validated item state and actions), `InteractionController` (local input, HUD hints) |
-| `scripts/items/` | Item models; `FirstPersonItems` / `ThirdPersonItems` (animations, from `HeldItemPresenter`); `DroppedItem` + spawner |
+| `game/` | The game, one folder per feature; each scene sits next to its script |
+| `game/core/` | App root (`main.tscn`): low-res 3D viewport + UI layer, menu/world switching |
+| `game/network/` | `Network` autoload (sessions, roster), `PlayerSpawner`, `PlayerSync` |
+| `game/player/` | Player (CharacterBody3D): body, first-person hands, items, sync; `PlayerAnimator` |
+| `game/items/` | `PlayerItems` (host-validated item state and actions), `FirstPersonItems` / `ThirdPersonItems` (from `HeldItemPresenter`), `DroppedItem` + spawner |
+| `game/items/<item>/` | One folder per item: cigarette (and breathed-out smoke), beer, lighter |
+| `game/interaction/` | `InteractionController` (local input, HUD hints) |
+| `game/world/` | Greybox test world, `GreyboxBlock` |
+| `game/ui/` | Host / Join menu (UI only, emits signals), in-game HUD |
 | `shaders/` | `retro_world` (surfaces), `retro_screen` (dither / colour depth) |
 | `assets/` | Placeholder textures and materials |
 | `tools/` | Placeholder texture generator, `export_release.sh` |
 | `docs/` | `PLAYING.md`: the guide for players (shipped with the build) |
 | `tests/` | Single-process tests, multi-instance network / sync / social tests, screenshot harness |
 
-`GreyboxBlock` (`scripts/world/greybox_block.gd`) is a tool script: set `size` and `material`
+`GreyboxBlock` (`game/world/greybox_block.gd`) is a tool script: set `size` and `material`
 in the inspector and it builds the mesh and collision, also in the editor.

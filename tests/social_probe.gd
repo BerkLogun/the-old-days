@@ -12,7 +12,7 @@ extends Node
 ## other players' items look like ("[Social seen]"), and in the report every
 ## player's item state and the dropped items ("[Social state]", "[Social drop]").
 
-const MAIN_SCENE := "res://scenes/main/main.tscn"
+const MAIN_SCENE := "res://game/core/main.tscn"
 
 const SMOKE_SCRIPT := [
 	[1.0, PlayerItems.Action.TOGGLE_CIGARETTE],

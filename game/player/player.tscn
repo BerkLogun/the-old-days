@@ -1,12 +1,12 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://scripts/player/player.gd" id="1_player"]
-[ext_resource type="Script" path="res://scripts/player/player_animator.gd" id="2_animator"]
-[ext_resource type="Script" path="res://scripts/networking/player_sync.gd" id="3_sync"]
-[ext_resource type="Script" path="res://scripts/interaction/player_items.gd" id="4_items"]
-[ext_resource type="Script" path="res://scripts/interaction/interaction_controller.gd" id="5_interaction"]
-[ext_resource type="Script" path="res://scripts/items/first_person_items.gd" id="6_first_person"]
-[ext_resource type="Script" path="res://scripts/items/third_person_items.gd" id="7_third_person"]
+[ext_resource type="Script" path="res://game/player/player.gd" id="1_player"]
+[ext_resource type="Script" path="res://game/player/player_animator.gd" id="2_animator"]
+[ext_resource type="Script" path="res://game/network/player_sync.gd" id="3_sync"]
+[ext_resource type="Script" path="res://game/items/player_items.gd" id="4_items"]
+[ext_resource type="Script" path="res://game/interaction/interaction_controller.gd" id="5_interaction"]
+[ext_resource type="Script" path="res://game/items/first_person_items.gd" id="6_first_person"]
+[ext_resource type="Script" path="res://game/items/third_person_items.gd" id="7_third_person"]
 
 [sub_resource type="CapsuleShape3D" id="Shape_body"]
 radius = 0.35

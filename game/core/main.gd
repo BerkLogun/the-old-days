@@ -17,9 +17,9 @@ extends Node
 ##   --name=NAME            player name (default "Player")
 ##   --quit-after-seconds=N quit normally (like closing the window) after N s
 
-const MAIN_MENU_SCENE: PackedScene = preload("res://scenes/main_menu/main_menu.tscn")
-const WORLD_SCENE: PackedScene = preload("res://scenes/world/world.tscn")
-const HUD_SCENE: PackedScene = preload("res://scenes/ui/hud.tscn")
+const MAIN_MENU_SCENE: PackedScene = preload("res://game/ui/main_menu.tscn")
+const WORLD_SCENE: PackedScene = preload("res://game/world/world.tscn")
+const HUD_SCENE: PackedScene = preload("res://game/ui/hud.tscn")
 
 ## Target vertical resolution of the 3D view. The real value is the window
 ## height divided by the nearest whole-number scale, so pixels stay square.

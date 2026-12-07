@@ -9,7 +9,7 @@ extends MultiplayerSpawner
 ## everywhere. Clients must have the world loaded before they connect, so
 ## this spawner exists when the host's replication messages arrive.
 
-const PLAYER_SCENE: PackedScene = preload("res://scenes/player/player.tscn")
+const PLAYER_SCENE: PackedScene = preload("res://game/player/player.tscn")
 
 @export var world: World
 

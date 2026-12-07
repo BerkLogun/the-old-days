@@ -6,7 +6,7 @@
 ## Exits with code 0 when every check passes, 1 otherwise.
 extends Node
 
-const MAIN_SCENE := "res://scenes/main/main.tscn"
+const MAIN_SCENE := "res://game/core/main.tscn"
 const TEST_PORT := 7795
 
 const SECTIONS := 5
@@ -300,7 +300,7 @@ func _test_player_sync() -> void:
 
 func _test_animator() -> void:
 	print("Player animation states")
-	var player := (load("res://scenes/player/player.tscn") as PackedScene).instantiate() as Player
+	var player := (load("res://game/player/player.tscn") as PackedScene).instantiate() as Player
 	add_child(player)
 	var animator := player.get_node("VisualRoot") as PlayerAnimator
 	var changes: Array[int] = []

@@ -12,8 +12,8 @@ const ITEM_SCALE := 1.4
 ## A dropped butt keeps smouldering this long (seconds).
 const SMOULDER_TIME := 8.0
 
-const CIGARETTE_SCENE: PackedScene = preload("res://scenes/items/cigarette.tscn")
-const BEER_CAN_SCENE: PackedScene = preload("res://scenes/items/beer_can.tscn")
+const CIGARETTE_SCENE: PackedScene = preload("res://game/items/cigarette/cigarette.tscn")
+const BEER_CAN_SCENE: PackedScene = preload("res://game/items/beer/beer_can.tscn")
 
 var kind := Kind.CIGARETTE
 

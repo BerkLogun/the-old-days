@@ -5,8 +5,8 @@
 ##   godot --path . res://tests/item_shots.tscn -- --out=/some/folder
 extends Node
 
-const MAIN_SCENE := "res://scenes/main/main.tscn"
-const PLAYER_SCENE := "res://scenes/player/player.tscn"
+const MAIN_SCENE := "res://game/core/main.tscn"
+const PLAYER_SCENE := "res://game/player/player.tscn"
 const PORT := 7797
 const PUPPET_ID := 2
 

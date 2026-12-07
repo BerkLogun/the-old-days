@@ -9,7 +9,7 @@ extends Node
 ## (stall ratio; high = choppy), which animation states were shown,
 ## their yaw, head pitch and final position.
 
-const MAIN_SCENE := "res://scenes/main/main.tscn"
+const MAIN_SCENE := "res://game/core/main.tscn"
 const WALK_YAW := 1.0
 const WALK_PITCH := 0.5
 ## A frame moving faster than this (m/s; sprint is 6) counts as a visible jump.
