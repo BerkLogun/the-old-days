@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://tests/social_probe.gd" id="1_probe"]
+
+[node name="SocialProbe" type="Node"]
+script = ExtResource("1_probe")

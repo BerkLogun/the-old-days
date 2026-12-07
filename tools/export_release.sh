@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Builds the release you send to friends.
+#
+#   tools/export_release.sh            Windows (x86_64)
+#   tools/export_release.sh --macos    Windows and macOS (Apple Silicon + Intel)
+#
+# Output in build/:
+#   TheOldDays-<version>-windows-x86_64.zip   TheOldDays.exe + "How to play.txt"
+#   TheOldDays-<version>-macos.zip            The Old Days.app + "How to play.txt"
+# Needs the Godot 4.7.2 export templates (Editor > Manage Export Templates).
+# Set GODOT to use another Godot binary.
+set -eu
+
+GODOT="${GODOT:-/Applications/Godot.app/Contents/MacOS/Godot}"
+cd "$(dirname "$0")/.."
+VERSION=$(sed -n 's/^config\/version="\(.*\)"$/\1/p' project.godot)
+[ -n "$VERSION" ] || { echo "No config/version in project.godot"; exit 1; }
+
+export_preset() { # preset, output path
+	rm -rf "$(dirname "$2")"
+	mkdir -p "$(dirname "$2")"
+	"$GODOT" --headless --path . --export-release "$1" "$2" >build/export.log 2>&1 || true
+	if [ ! -e "$2" ] || grep -q "ERROR" build/export.log; then
+		echo "Export \"$1\" failed; see build/export.log"
+		exit 1
+	fi
+}
+
+mkdir -p build
+echo "Exporting Windows ($VERSION)..."
+export_preset "Windows" build/windows/TheOldDays.exe
+cp docs/PLAYING.md "build/windows/How to play.txt"
+rm -f "build/TheOldDays-$VERSION-windows-x86_64.zip"
+(cd build/windows && zip -q -r "../TheOldDays-$VERSION-windows-x86_64.zip" .)
+echo "  build/TheOldDays-$VERSION-windows-x86_64.zip"
+
+if [ "${1:-}" = "--macos" ]; then
+	echo "Exporting macOS ($VERSION)..."
+	export_preset "macOS" build/macos/TheOldDays.app
+	cp docs/PLAYING.md "build/macos/How to play.txt"
+	rm -f "build/TheOldDays-$VERSION-macos.zip"
+	# ditto keeps the app's signature and permissions intact.
+	(cd build/macos && ditto -c -k --sequesterRsrc . "../TheOldDays-$VERSION-macos.zip")
+	echo "  build/TheOldDays-$VERSION-macos.zip"
+fi

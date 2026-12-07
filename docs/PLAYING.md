@@ -1,0 +1,105 @@
+THE OLD DAYS - how to play
+==========================
+
+A small hangout game for 2 to 4 friends: walk around the old neighbourhood,
+smoke a cigarette, have a beer. One person hosts, the others join.
+
+
+STARTING THE GAME
+-----------------
+
+Windows: unzip the folder anywhere and double-click TheOldDays.exe.
+
+  - "Windows protected your PC" (SmartScreen): the game isn't signed by a
+    company. Click "More info", then "Run anyway". You only need to do this once.
+  - "Windows Defender Firewall has blocked some features": tick "Private
+    networks" and click "Allow access". The host must allow this, or nobody can
+    join. (If your home network is set to "Public" in Windows, tick that too.)
+
+Mac: unzip and open TheOldDays. The first time, macOS says it can't check
+the app: open System Settings > Privacy & Security, scroll down and click
+"Open Anyway". Allow incoming connections if asked.
+
+Everyone must use the same version of the game: the host refuses other versions.
+
+
+CONTROLS
+--------
+
+  Mouse         look around (click once in the window to grab the mouse)
+  W A S D       walk            Shift    run            Space   jump
+  1             take out / put away your cigarette
+  2             take out / put away your beer
+  Left click    use it: light the cigarette, take a drag, open the can, take a sip
+  G             drop what's in your hand (flick the cigarette away)
+  Esc           leave the game and go back to the menu
+
+Everyone has one cigarette, a lighter and one beer. The bottom of the screen
+always shows what the keys do right now.
+
+
+PLAYING ON THE SAME NETWORK (same house / same Wi-Fi)
+-----------------------------------------------------
+
+1. The host types a name and clicks Host (leave the port at 7777).
+2. The top-left corner of the host's screen shows the address to join, like
+   "Friends on your network join: 192.168.1.20".
+3. Everyone else types that address under Host IP and clicks Join.
+
+If joining says "No answer from ...": check the address, and that the host
+allowed the game in their firewall (see above).
+
+
+PLAYING OVER THE INTERNET
+-------------------------
+
+The host's internet connection has to accept the game's connections. There are
+two ways; the second one is easier and works almost everywhere.
+
+A) Port forwarding (host only, about 10 minutes, once)
+
+   1. Open your router's settings page (often http://192.168.1.1 or
+      http://192.168.0.1; the login is usually on a sticker on the router).
+   2. Find "Port forwarding" (sometimes "Virtual server" or "NAT").
+   3. Forward UDP port 7777 to your computer's address (the one the game shows
+      in the top-left corner when you host). It helps to also give your
+      computer a fixed address there ("DHCP reservation"), so it stays the same.
+   4. Look up your public address (search "what is my IP" in a browser) and send
+      it to your friends. They join with that address.
+
+   This does NOT work if your internet provider uses CGNAT (common with mobile
+   internet, many fibre and cable providers). How to tell: on your router's
+   status page, find its "WAN" or "Internet" IP address. If it starts with
+   100.64 to 100.127, 10., 172.16 to 172.31 or 192.168, or it is different from
+   your public address, you are behind CGNAT (or a second router) and port
+   forwarding won't reach you. Then either let a friend without CGNAT host, ask
+   your provider for a "public IPv4 address" (often free on request), or use B.
+
+B) A private network app: Tailscale or ZeroTier (everyone, about 5 minutes)
+
+   These free apps put your computers on one private network over the
+   internet. No router settings, and they work through CGNAT.
+
+   1. Everyone installs the same app (e.g. Tailscale, tailscale.com) and joins
+      the same network (with Tailscale: the host invites the others).
+   2. The host opens the app and copies their own address in it (Tailscale:
+      starts with 100.).
+   3. The host hosts as usual; the others join with that address.
+
+The game needs very little internet: about 10 KB/s per player.
+
+
+IF SOMETHING GOES WRONG
+-----------------------
+
+  "No answer from ..." or "Could not connect ..."
+        Wrong address, the host's firewall or router is blocking, or the host
+        isn't hosting yet.
+  "The game is full (4 players)."
+        4 players is the maximum.
+  "Version mismatch: host has ..., you have ..."
+        Someone has an older or newer copy; everyone needs the same one.
+  "The host closed the game."
+        The host quit; someone else can host.
+  "Lost connection to the host."
+        The host's game or internet stopped.

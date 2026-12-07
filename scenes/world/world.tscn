@@ -1,0 +1,235 @@
+[gd_scene load_steps=11 format=3]
+
+[ext_resource type="Script" path="res://scripts/world/greybox_block.gd" id="1_block"]
+[ext_resource type="Script" path="res://scripts/world/world.gd" id="2_world"]
+[ext_resource type="Script" path="res://scripts/networking/player_spawner.gd" id="3_spawner"]
+[ext_resource type="Script" path="res://scripts/items/dropped_item_spawner.gd" id="4_drop_spawner"]
+[ext_resource type="Material" path="res://assets/materials/ground_dirt.tres" id="m_ground_dirt"]
+[ext_resource type="Material" path="res://assets/materials/concrete.tres" id="m_concrete"]
+[ext_resource type="Material" path="res://assets/materials/plaster.tres" id="m_plaster"]
+[ext_resource type="Material" path="res://assets/materials/plaster_rose.tres" id="m_plaster_rose"]
+[ext_resource type="Material" path="res://assets/materials/asphalt.tres" id="m_asphalt"]
+
+[sub_resource type="ProceduralSkyMaterial" id="Sky_material"]
+sky_top_color = Color(0.36, 0.5, 0.68, 1)
+sky_horizon_color = Color(0.86, 0.73, 0.56, 1)
+sky_curve = 0.12
+ground_bottom_color = Color(0.55, 0.46, 0.36, 1)
+ground_horizon_color = Color(0.86, 0.73, 0.56, 1)
+sun_angle_max = 20.0
+
+[sub_resource type="Sky" id="Sky"]
+sky_material = SubResource("Sky_material")
+radiance_size = 0
+
+[sub_resource type="Environment" id="Environment"]
+background_mode = 2
+sky = SubResource("Sky")
+ambient_light_source = 3
+ambient_light_color = Color(0.8, 0.72, 0.62, 1)
+ambient_light_sky_contribution = 0.6
+ambient_light_energy = 0.35
+tonemap_mode = 0
+fog_enabled = true
+fog_light_color = Color(0.82, 0.71, 0.57, 1)
+fog_density = 0.014
+fog_sky_affect = 0.15
+
+[node name="World" type="Node3D"]
+script = ExtResource("2_world")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.819152, -0.368688, 0.439385, 0, 0.766044, 0.642788, -0.573576, -0.526541, 0.627507, 0, 20, 0)
+light_color = Color(1, 0.89, 0.72, 1)
+light_energy = 0.8
+shadow_enabled = true
+directional_shadow_max_distance = 60.0
+
+[node name="Greybox" type="Node3D" parent="."]
+
+[node name="Ground" type="StaticBody3D" parent="Greybox"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+script = ExtResource("1_block")
+size = Vector3(64, 0.5, 64)
+material = ExtResource("m_ground_dirt")
+
+[node name="Road" type="StaticBody3D" parent="Greybox"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+script = ExtResource("1_block")
+size = Vector3(64, 0.05, 8)
+material = ExtResource("m_asphalt")
+
+[node name="SidewalkNorth" type="StaticBody3D" parent="Greybox"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -5.25)
+script = ExtResource("1_block")
+size = Vector3(64, 0.1, 2.5)
+material = ExtResource("m_concrete")
+
+[node name="SidewalkSouth" type="StaticBody3D" parent="Greybox"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 5.25)
+script = ExtResource("1_block")
+size = Vector3(64, 0.1, 2.5)
+material = ExtResource("m_concrete")
+
+[node name="ApartmentA" type="StaticBody3D" parent="Greybox"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -16, 0, -11)
+script = ExtResource("1_block")
+size = Vector3(10, 12, 8)
+material = ExtResource("m_plaster")
+
+[node name="ApartmentB" type="StaticBody3D" parent="Greybox"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3, 0, -11)
+script = ExtResource("1_block")
+size = Vector3(8, 9, 8)
+material = ExtResource("m_plaster_rose")
+
+[node name="ApartmentC" type="StaticBody3D" parent="Greybox"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12, 0, -11.5)
+script = ExtResource("1_block")
+size = Vector3(10, 15, 9)
+material = ExtResource("m_plaster")
+
+[node name="Kiosk" type="StaticBody3D" parent="Greybox"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 20, 0, 12)
+script = ExtResource("1_block")
+size = Vector3(4, 3, 4)
+material = ExtResource("m_plaster_rose")
+
+[node name="LowWall" type="StaticBody3D" parent="Greybox"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10, 0, 9)
+script = ExtResource("1_block")
+size = Vector3(14, 1.0, 0.4)
+material = ExtResource("m_concrete")
+
+[node name="BenchA" type="StaticBody3D" parent="Greybox"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 0, 10)
+script = ExtResource("1_block")
+size = Vector3(2.0, 0.45, 0.6)
+material = ExtResource("m_concrete")
+
+[node name="BenchB" type="StaticBody3D" parent="Greybox"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8, 0, 10)
+script = ExtResource("1_block")
+size = Vector3(2.0, 0.45, 0.6)
+material = ExtResource("m_concrete")
+
+[node name="BenchC" type="StaticBody3D" parent="Greybox"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11, 0, 13)
+script = ExtResource("1_block")
+size = Vector3(0.6, 0.45, 2.0)
+material = ExtResource("m_concrete")
+
+[node name="Platform" type="StaticBody3D" parent="Greybox"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -22, 0, 21)
+script = ExtResource("1_block")
+size = Vector3(6, 2, 6)
+material = ExtResource("m_concrete")
+
+[node name="Ramp" type="StaticBody3D" parent="Greybox"]
+transform = Transform3D(1, 0, 0, 0, 0.970296, 0.241922, 0, -0.241922, 0.970296, -22, 0.7, 14.1188)
+script = ExtResource("1_block")
+size = Vector3(3, 0.3, 8.0)
+material = ExtResource("m_concrete")
+
+[node name="Step1" type="StaticBody3D" parent="Greybox"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -22, 0, 24.5)
+script = ExtResource("1_block")
+size = Vector3(3, 1.6, 1)
+material = ExtResource("m_concrete")
+
+[node name="Step2" type="StaticBody3D" parent="Greybox"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -22, 0, 25.5)
+script = ExtResource("1_block")
+size = Vector3(3, 1.2, 1)
+material = ExtResource("m_concrete")
+
+[node name="Step3" type="StaticBody3D" parent="Greybox"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -22, 0, 26.5)
+script = ExtResource("1_block")
+size = Vector3(3, 0.8, 1)
+material = ExtResource("m_concrete")
+
+[node name="Step4" type="StaticBody3D" parent="Greybox"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -22, 0, 27.5)
+script = ExtResource("1_block")
+size = Vector3(3, 0.4, 1)
+material = ExtResource("m_concrete")
+
+[node name="Bollard1" type="StaticBody3D" parent="Greybox"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6, 0.1, 6.2)
+script = ExtResource("1_block")
+size = Vector3(0.3, 0.9, 0.3)
+material = ExtResource("m_concrete")
+
+[node name="Bollard2" type="StaticBody3D" parent="Greybox"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2, 0.1, 6.2)
+script = ExtResource("1_block")
+size = Vector3(0.3, 0.9, 0.3)
+material = ExtResource("m_concrete")
+
+[node name="Bollard3" type="StaticBody3D" parent="Greybox"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2, 0.1, 6.2)
+script = ExtResource("1_block")
+size = Vector3(0.3, 0.9, 0.3)
+material = ExtResource("m_concrete")
+
+[node name="Bollard4" type="StaticBody3D" parent="Greybox"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 0.1, 6.2)
+script = ExtResource("1_block")
+size = Vector3(0.3, 0.9, 0.3)
+material = ExtResource("m_concrete")
+
+[node name="BoundaryNorth" type="StaticBody3D" parent="Greybox"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -31.75)
+script = ExtResource("1_block")
+size = Vector3(64, 1.2, 0.5)
+material = ExtResource("m_concrete")
+
+[node name="BoundarySouth" type="StaticBody3D" parent="Greybox"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 31.75)
+script = ExtResource("1_block")
+size = Vector3(64, 1.2, 0.5)
+material = ExtResource("m_concrete")
+
+[node name="BoundaryWest" type="StaticBody3D" parent="Greybox"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -31.75, 0, 0)
+script = ExtResource("1_block")
+size = Vector3(0.5, 1.2, 64)
+material = ExtResource("m_concrete")
+
+[node name="BoundaryEast" type="StaticBody3D" parent="Greybox"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 31.75, 0, 0)
+script = ExtResource("1_block")
+size = Vector3(0.5, 1.2, 64)
+material = ExtResource("m_concrete")
+
+[node name="SpawnPoints" type="Node3D" parent="."]
+
+[node name="Spawn1" type="Marker3D" parent="SpawnPoints" groups=["spawn_points"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2, 0.1, 13)
+
+[node name="Spawn2" type="Marker3D" parent="SpawnPoints" groups=["spawn_points"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5, 0.1, 15)
+
+[node name="Spawn3" type="Marker3D" parent="SpawnPoints" groups=["spawn_points"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8, 0.1, 13)
+
+[node name="Spawn4" type="Marker3D" parent="SpawnPoints" groups=["spawn_points"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11, 0.1, 16)
+
+[node name="Players" type="Node3D" parent="."]
+
+[node name="PlayerSpawner" type="MultiplayerSpawner" parent="." node_paths=PackedStringArray("world")]
+spawn_path = NodePath("../Players")
+spawn_limit = 4
+script = ExtResource("3_spawner")
+world = NodePath("..")
+
+[node name="DroppedItems" type="Node3D" parent="."]
+
+[node name="DroppedItemSpawner" type="MultiplayerSpawner" parent="."]
+spawn_path = NodePath("../DroppedItems")
+script = ExtResource("4_drop_spawner")

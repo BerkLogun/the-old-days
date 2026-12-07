@@ -1,0 +1,134 @@
+extends Node
+## Test harness for tests/run_sync_test.sh (not part of the game).
+## Runs the real game (Main, with its usual --host/--join flags) and:
+##   --probe-walk         walks, turns, looks up, sprints and jumps on a script
+##   --probe-players=N    starts once N players are in the world
+## Every probe watches the other players and prints a summary per player:
+## how far they moved, the fastest single frame and how many frames were
+## implausibly fast (spikes: visible jumps), how often they froze while moving
+## (stall ratio; high = choppy), which animation states were shown,
+## their yaw, head pitch and final position.
+
+const MAIN_SCENE := "res://scenes/main/main.tscn"
+const WALK_YAW := 1.0
+const WALK_PITCH := 0.5
+## A frame moving faster than this (m/s; sprint is 6) counts as a visible jump.
+const SPIKE_SPEED := 8.0
+
+var _main: Main
+var _options := {}
+var _started := false
+var _stats := {}  # peer name -> Dictionary
+
+
+func _ready() -> void:
+	Engine.max_fps = 120
+	for arg in OS.get_cmdline_user_args():
+		var parts := arg.trim_prefix("--").split("=", true, 1)
+		_options[parts[0]] = parts[1] if parts.size() > 1 else ""
+	_main = (load(MAIN_SCENE) as PackedScene).instantiate() as Main
+	add_child(_main)
+
+
+func _process(delta: float) -> void:
+	var players := _players()
+	if players == null:
+		return
+	if not _started and players.get_child_count() >= int(_options.get("probe-players", "2")):
+		_started = true
+		_run_script()
+	if _started:
+		for player in players.get_children():
+			if player is Player and not player.is_local():
+				_observe(player, delta)
+
+
+func _players() -> Node:
+	var world := _main.get_world()
+	return world.get_node("Players") if world != null else null
+
+
+func _observe(player: Player, _delta: float) -> void:
+	var s: Dictionary = _stats.get_or_add(String(player.name), {
+		"last": player.global_position, "start": player.global_position,
+		"moving_frames": 0, "stalled_frames": 0, "max_step": 0.0, "states": {},
+		"last_move_time": 0.0, "first_move_time": -1.0, "pending_stalls": 0, "max_speed": 0.0, "last_time": 0.0, "spikes": 0,
+	})
+	var step := Vector2(player.global_position.x - s.last.x, player.global_position.z - s.last.z).length()
+	var now := Time.get_ticks_usec() / 1_000_000.0
+	# Time between the moments the player actually sampled its position.
+	var real_delta: float = player.remote_sample_time - s.last_time
+	s.last_time = player.remote_sample_time
+	if step > 0.0005:
+		if s.first_move_time < 0.0:
+			s.first_move_time = now
+		s.moving_frames += 1 + s.pending_stalls
+		s.stalled_frames += s.pending_stalls  # a freeze in the middle of a movement
+		s.pending_stalls = 0
+		s.max_step = maxf(s.max_step, step)
+		if real_delta > 0.004:
+			s.max_speed = maxf(s.max_speed, step / real_delta)
+			if step / real_delta > SPIKE_SPEED:
+				s.spikes += 1
+				var sync := player.get_node("PlayerSync")
+				var snaps: Array = sync.get("_snapshots")
+				print("[Probe spike] peer=%s t=%.3f step=%.3f dt=%.4f offset=%.4f target=%.4f snaps=%d span=%.3f" % [
+						player.name, now, step, real_delta, sync.get("_clock_offset"),
+						sync.get("_target_clock_offset"), snaps.size(),
+						snaps.back().time - snaps.front().time if snaps.size() > 0 else 0.0])
+		s.last_move_time = now
+	elif s.first_move_time >= 0.0:
+		s.pending_stalls += 1  # only counted if the player moves again afterwards
+	s.last = player.global_position
+	s.states[PlayerAnimator.State.keys()[player.get_animation_state()]] = true
+
+
+func _run_script() -> void:
+	var started := Time.get_ticks_msec()
+	var me := _local_player()
+	if _options.has("probe-walk"):
+		await get_tree().create_timer(1.0).timeout
+		me.set("_yaw", WALK_YAW)
+		me.set("_pitch", WALK_PITCH)
+		Input.action_press(&"move_forward")
+		await get_tree().create_timer(1.5).timeout
+		Input.action_press(&"sprint")
+		await get_tree().create_timer(1.5).timeout
+		Input.action_release(&"sprint")
+		Input.action_press(&"jump")
+		await get_tree().physics_frame
+		await get_tree().physics_frame
+		Input.action_release(&"jump")
+		await get_tree().create_timer(0.8).timeout
+		Input.action_release(&"move_forward")
+	# Everyone reports at the same moment (and only then quits), so no probe
+	# disappears while another is still watching it.
+	var report_at_ms := started + 12000
+	await get_tree().create_timer((report_at_ms - Time.get_ticks_msec()) / 1000.0).timeout
+	me = _local_player()
+	print("[Probe self] id=%s final=%s yaw=%.3f" % [me.name, _fmt(me.global_position), me.rotation.y])
+	for peer in _stats:
+		var s: Dictionary = _stats[peer]
+		var player := _players().get_node_or_null(peer) as Player
+		if player == null:
+			print("[Probe saw] peer=%s left before the report" % peer)
+			continue
+		var head := player.get_node("VisualRoot/Head") as Node3D
+		var ratio := float(s.stalled_frames) / maxf(1.0, float(s.moving_frames))
+		print("[Probe saw] peer=%s moved=%.2f max_step=%.3f max_speed=%.2f spikes=%d stall=%.3f states=%s yaw=%.3f head_pitch=%.3f final=%s" % [
+			peer, s.start.distance_to(player.global_position), s.max_step, s.max_speed, s.spikes, ratio,
+			",".join(PackedStringArray(s.states.keys())), player.rotation.y, head.rotation.x,
+			_fmt(player.global_position)])
+	await get_tree().create_timer(2.0).timeout
+	_main.quit()
+
+
+func _local_player() -> Player:
+	for player in _players().get_children():
+		if player is Player and player.is_local():
+			return player
+	return null
+
+
+static func _fmt(v: Vector3) -> String:
+	return "%.3f,%.3f,%.3f" % [v.x, v.y, v.z]

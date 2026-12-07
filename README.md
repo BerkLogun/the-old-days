@@ -1,0 +1,153 @@
+# The Old Days
+
+A small multiplayer first-person hangout: walk around with friends, smoke, have a beer.
+Godot 4.7.2, GDScript, Compatibility renderer.
+
+![A session: you with an open beer, a friend taking a drag](docs/screenshots/02_overview.png)
+
+Full report with screenshots and test results: [docs/REPORT.md](docs/REPORT.md).
+
+## Status: PoC v0.1, Milestone 5 (tested over LAN, Windows build, distribution)
+
+Send friends the Windows zip from `tools/export_release.sh`; `docs/PLAYING.md` (included
+in the zip as "How to play.txt") explains starting the game, controls, LAN play,
+port forwarding, CGNAT and the Tailscale / ZeroTier route.
+
+- Main menu with name / host IP / port, Host, Join, Quit (input validated).
+- ENet multiplayer, up to 4 players (host + 3). The host owns the roster: it validates
+  join requests (game version, free slot), assigns players by their network peer id,
+  spawns and despawns them for everyone (including players who join later).
+- Disconnects: leaving, crashing (dropped within ~8 s), a full game ("The game is full"),
+  a wrong version, and the host closing the game ("The host closed the game.") all return
+  players to the menu with a message; the host keeps running when clients leave.
+- Movement sync: each player owns their own movement and sends position, facing, head
+  pitch and grounded state 20 times a second (`PlayerSync`, a MultiplayerSynchronizer).
+  Everyone else draws them 100 ms in the past, blending between updates, so remote
+  players move smoothly; the host relays clients to each other.
+- Placeholder character with arms and legs; walk / run / jump animation and head tilt,
+  driven by actual movement (`PlayerAnimator`). Shirt colour differs per player.
+- Local camera has a small walking bob (`view_bob_amount` on the Player, 0 disables).
+- Greybox world: street, sidewalks, three apartment blocks, kiosk, benches, low wall,
+  ramp + platform + steps, boundary walls, 4 spawn points.
+- Retro rendering: the 3D view renders at ~240p and is upscaled with nearest filtering,
+  15-bit colour with ordered dithering, distance fog. PS1 vertex snapping exists but is
+  off; set the shader global `retro_vertex_snap` (Project Settings > Shader Globals) to
+  e.g. 480 for a subtle wobble, lower for more.
+- First-person controls: click to capture the mouse, WASD to walk, Shift to sprint,
+  Space to jump, gravity and collision. Esc leaves the session and returns to the menu.
+- Items: everyone starts with one cigarette, a lighter and one beer, and uses them on
+  their own (nothing is shared or group-based).
+  - `1` takes the cigarette out / puts it away; `2` the beer.
+  - Left click uses what is in your hand: light the cigarette (lighter comes up, flame,
+    ember catches), take a drag (hand to mouth, ember flares, smoke breathed out), open
+    the can (tab), take a sip. A cigarette lasts 10 drags, a can 6 sips; the cigarette
+    burns down and smokes from the tip while lit.
+  - `G` drops what is in your hand: an unlit cigarette, a smouldering butt, or a can
+    (closed, open, or empty on its side). Dropped items stay on the ground for everyone,
+    also for players who join later (at most 48; the oldest goes first).
+  - A lit cigarette can't be put away: smoke it or flick it away with `G`.
+  - The HUD shows what the keys do right now and why something can't be done
+    ("No lighter.", "It's empty.").
+- Item networking: the host owns everyone's item state (`PlayerItems`). Your click is
+  a request to the host, which checks it came from the item's owner and is allowed
+  right now, then changes the state (replicated to all, also to late joiners) and
+  announces the action so everyone plays the animation. Forged requests for someone
+  else's items are refused and logged.
+- Others see it in third person: arms with elbows reach the hand to the mouth (two-bone
+  solve), the left hand brings the lighter under the cigarette tip, smoke comes from the
+  mouth, the can tips to the lips. Items are drawn 1.4x life size so they read at 240p.
+
+## Running
+
+```bash
+# Editor
+/Applications/Godot.app/Contents/MacOS/Godot -e --path .
+
+# Game
+/Applications/Godot.app/Contents/MacOS/Godot --path .
+
+# Two instances on one machine, skipping the menu
+/Applications/Godot.app/Contents/MacOS/Godot --path . -- --host --name=Berk &
+/Applications/Godot.app/Contents/MacOS/Godot --path . -- --join=127.0.0.1 --name=Cem &
+
+# Single-process tests (menu, hosting, player controller); exit code 0 = pass
+/Applications/Godot.app/Contents/MacOS/Godot --headless --path . res://tests/test_local.tscn
+
+# Multi-instance connection test (5 real processes, about a minute)
+tests/run_multiplayer_test.sh
+
+# Movement / animation sync test (3 real processes, about 40 s)
+tests/run_sync_test.sh
+
+# Smoking / drinking / dropping test (4 real processes incl. a late joiner, about 40 s)
+tests/run_social_test.sh
+
+# 4 players over this machine's LAN address: everyone walking and smoking/drinking,
+# a crash, a normal leave, a late join into the free slot, host closing (about 45 s)
+tests/run_lan_test.sh
+
+# Screenshots of the item animations, first and third person (opens a window)
+/Applications/Godot.app/Contents/MacOS/Godot --path . res://tests/item_shots.tscn -- --out=/tmp/shots
+```
+
+Command-line options (after `--`): `--host`, `--join=ADDRESS`, `--port=PORT` (default 7777),
+`--name=NAME`, `--quit-after-seconds=N`.
+
+## Releasing
+
+```bash
+tools/export_release.sh           # build/TheOldDays-<version>-windows-x86_64.zip
+tools/export_release.sh --macos   # also build/TheOldDays-<version>-macos.zip
+```
+
+- Needs the Godot 4.7.2 export templates (Editor > Manage Export Templates).
+- Presets are in `export_presets.cfg`. Windows: x86_64, release, game data embedded in
+  the .exe (one file), unsigned, so SmartScreen warns once. macOS: universal, ad-hoc
+  signed, not notarized, so Gatekeeper needs "Open Anyway" once.
+- `tests/`, `tools/`, `build/` and Markdown files are left out of the builds.
+- Bump `config/version` in `project.godot` for every build you send out: players
+  with a different version are refused by the host, with a message saying both versions.
+
+## Networking notes
+
+- UDP port 7777 by default. The host's screen shows its LAN address(es) in the top-left
+  corner. The host's firewall must allow the game (Windows asks on first host).
+- Over the internet: the host forwards UDP 7777 on their router, or everyone uses a
+  private-network app (Tailscale / ZeroTier), which also works behind CGNAT. Details
+  for players in `docs/PLAYING.md`.
+- Bandwidth is small: measured ~7 KB/s each way at the host with 4 players walking
+  and smoking (`tests/run_lan_test.sh` prints it).
+- Join addresses may be IPv4, IPv6 or host names (ENet resolves them). IPv6 play over
+  the internet would avoid CGNAT, but is untested.
+- ENet code lives only in the "Transport" section of `scripts/networking/network.gd`,
+  so Steam networking or a relay can replace it later.
+
+Tuning (Player scene / script, inspector): `walk_speed`, `sprint_speed`, `jump_velocity`,
+acceleration, `mouse_sensitivity`, `eye_height`, `view_bob_amount`.
+Items: durations and counts at the top of `scripts/interaction/player_items.gd`; first-person
+hand poses in `scripts/items/first_person_items.gd`; third-person hand targets in
+`scripts/player/player_animator.gd`; timing inside the animations (flame on, ember
+catches, hand lowers) in `scripts/items/held_item_presenter.gd`.
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `scenes/main/` | App root: low-res 3D viewport + UI layer, menu/world switching |
+| `scenes/main_menu/` | Host / Join menu (UI only, emits signals) |
+| `scenes/player/` | Player (CharacterBody3D): body, first-person hands, items, sync |
+| `scenes/items/` | Cigarette, lighter, beer can, breathed-out smoke |
+| `scenes/ui/` | In-game HUD (crosshair, key hints, messages) |
+| `scenes/world/` | Greybox test world |
+| `scripts/` | Scripts, mirroring `scenes/` by area |
+| `scripts/networking/` | `Network` autoload (sessions, roster), `PlayerSpawner`, `PlayerSync` |
+| `scripts/interaction/` | `PlayerItems` (host-validated item state and actions), `InteractionController` (local input, HUD hints) |
+| `scripts/items/` | Item models; `FirstPersonItems` / `ThirdPersonItems` (animations, from `HeldItemPresenter`); `DroppedItem` + spawner |
+| `shaders/` | `retro_world` (surfaces), `retro_screen` (dither / colour depth) |
+| `assets/` | Placeholder textures and materials |
+| `tools/` | Placeholder texture generator, `export_release.sh` |
+| `docs/` | `PLAYING.md`: the guide for players (shipped with the build) |
+| `tests/` | Single-process tests, multi-instance network / sync / social tests, screenshot harness |
+
+`GreyboxBlock` (`scripts/world/greybox_block.gd`) is a tool script: set `size` and `material`
+in the inspector and it builds the mesh and collision, also in the editor.
