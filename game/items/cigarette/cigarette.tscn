@@ -93,3 +93,5 @@ scale_amount_min = 0.35
 scale_amount_max = 0.6
 scale_amount_curve = SubResource("Curve_grow")
 color_ramp = SubResource("Gradient_fade")
+
+[node name="Tip" type="Marker3D" parent="Body/Ember"]

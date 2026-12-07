@@ -31,9 +31,9 @@ func get_spawn_transform(index: int) -> Transform3D:
 	return _spawn_points[index % _spawn_points.size()].global_transform
 
 
-## Host only. Drops an item from [param hand_position]; it lands on whatever
-## is below (ignoring players) and is shown to everyone.
-func drop_item(kind: DroppedItem.Kind, hand_position: Vector3, yaw: float) -> void:
+## Host only. Drops [param item_id] (in [param state]) from [param hand_position];
+## it lands on whatever is below (ignoring players) and is shown to everyone.
+func drop_item(item_id: StringName, state: Dictionary, hand_position: Vector3, yaw: float) -> void:
 	var query := PhysicsRayQueryParameters3D.create(hand_position, hand_position + Vector3.DOWN * DROP_RAY_LENGTH)
 	var exclude: Array[RID] = []
 	for player in $Players.get_children():
@@ -42,7 +42,7 @@ func drop_item(kind: DroppedItem.Kind, hand_position: Vector3, yaw: float) -> vo
 	query.exclude = exclude
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
 	var ground: Vector3 = hit.position if not hit.is_empty() else Vector3(hand_position.x, 0.0, hand_position.z)
-	_dropped_item_spawner.drop(kind, hand_position, ground, yaw)
+	_dropped_item_spawner.drop(item_id, state, hand_position, ground, yaw)
 
 
 func _collect_spawn_points() -> Array[Node3D]:

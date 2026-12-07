@@ -1,78 +1,90 @@
 class_name HeldItemPresenter
 extends Node3D
-## Shows a player's items and plays their smoking / drinking animations.
+## A player's hands: shows the items they carry and plays item animations.
+## Generic: everything item-specific is in the item's ItemModel.
 ##
-## Driven entirely by PlayerItems: [signal PlayerItems.state_changed] says
-## what should be visible (works for players who joined late), and
-## [signal PlayerItems.event_played] triggers one-shot animations. This class
-## owns the timing of each animation (when the lighter flames, when the ember
-## catches, when smoke is exhaled); subclasses decide how hands and arms move:
-## FirstPersonItems (your own view) and ThirdPersonItems (everyone else's).
+## Driven entirely by ItemHolder: [signal ItemHolder.state_changed] says what
+## should be visible (works for players who joined late), and
+## [signal ItemHolder.event_played] starts one-shot animations: the holder's
+## own events (equip, put away, drop) are simple gestures here; the item's
+## events (light, sip) are played by its model (ItemModel.play).
+##
+## Subclasses decide how hands and arms move: FirstPersonItems (your own
+## view) and ThirdPersonItems (everyone else's).
 
-const CIGARETTE_SCENE: PackedScene = preload("res://game/items/cigarette/cigarette.tscn")
-const BEER_CAN_SCENE: PackedScene = preload("res://game/items/beer/beer_can.tscn")
-const LIGHTER_SCENE: PackedScene = preload("res://game/items/lighter/lighter.tscn")
-const EXHALE_SCENE: PackedScene = preload("res://game/items/cigarette/exhale_smoke.tscn")
+var items: ItemHolder
 
-# Moments within the lighting / drag / sip animations (seconds from start).
-const LIGHTER_ON_AT := 0.45
-const CIGARETTE_CATCHES_AT := 1.15
-const LIGHTER_OFF_AT := 1.45
-const DRAG_GLOW_AT := 0.5
-const DRAG_GLOW_TIME := 0.8
-const DRAG_LOWER_AT := 1.35
-const SIP_LOWER_AT := 1.7
-
-var items: PlayerItems
-
-var _cigarette: CigaretteModel
-var _can: BeerCanModel
-var _lighter: LighterModel
+var _models: Dictionary[StringName, ItemModel] = {}
 var _sequence: Tween
-## True while the lighting animation runs: the cigarette only looks lit once
-## the flame reaches it, even if the host's "lit" state arrived earlier.
-var _lighting := false
-## Same for the can's tab while the opening animation runs.
-var _opening := false
+## The model playing the current event, and a tool it brought into the other
+## hand (the lighter), with the markers that should meet while it's in use.
+var _event_model: ItemModel
+var _tool: ItemModel
+var _tool_marker := &""
+var _target_marker := &""
 
 
-## Connects to [param player_items] and builds the item models.
-func setup(player_items: PlayerItems) -> void:
-	items = player_items
-	_cigarette = CIGARETTE_SCENE.instantiate() as CigaretteModel
-	_can = BEER_CAN_SCENE.instantiate() as BeerCanModel
-	_lighter = LIGHTER_SCENE.instantiate() as LighterModel
-	_attach_models(_cigarette, _can, _lighter)
-	_lighter.visible = false
+## Connects to [param holder] and shows what it carries.
+func setup(holder: ItemHolder) -> void:
+	items = holder
 	items.state_changed.connect(_refresh)
 	items.event_played.connect(_on_event)
 	_refresh()
 
 
+## The model for [param item_id], created (hidden) on first use.
+func get_model(item_id: StringName) -> ItemModel:
+	if not _models.has(item_id):
+		var model := ItemCatalog.find(item_id).create_model()
+		model.visible = false
+		_attach_model(model)
+		_models[item_id] = model
+	return _models[item_id]
+
+
+# --- For item models (ItemModel.play) -----------------------------------------
+
+## Moves the hands: [param right] is &"away", &"hold" or &"mouth";
+## [param left] is &"away", &"assist" (helping the right hand) or &"tool"
+## (the tool from show_tool, brought to the held item).
+func pose(right: StringName, left := &"away") -> void:
+	_set_pose(right, left)
+
+
+## Calls [param callable] [param seconds] after the current event started.
+func at(seconds: float, callable: Callable) -> void:
+	_sequence.tween_callback(callable).set_delay(seconds)
+
+
+## Shows [param tool] in the other hand for the rest of the event; while the
+## left hand poses as &"tool", its [param tool_marker] is brought to the held
+## item's [param target_marker].
+func show_tool(tool: ItemModel, tool_marker: StringName, target_marker: StringName) -> void:
+	_tool = tool
+	_tool_marker = tool_marker
+	_target_marker = target_marker
+	tool.visible = true
+
+
+## Adds [param scene] to the world at the mouth (e.g. breathed-out smoke).
+func spawn_at_mouth(scene: PackedScene) -> void:
+	var world := get_tree().get_first_node_in_group(World.GROUP) as Node3D
+	if world == null:
+		return
+	var node := scene.instantiate() as Node3D
+	world.add_child(node)
+	node.global_transform = _mouth().global_transform
+
+
 # --- Subclass hooks -----------------------------------------------------------
 
-## Parent the three models to the right hands.
-func _attach_models(_cig: Node3D, _beer: Node3D, _light: Node3D) -> void:
+## Parent a new model to the right hand (or the left, see ItemModel.in_left_hand).
+func _attach_model(_model: ItemModel) -> void:
 	pass
 
 
-## Resting pose: holding something, or nothing.
-func _pose_rest(_holding: bool) -> void:
-	pass
-
-
-## Item raised to the mouth (drag or sip).
-func _pose_to_mouth(_item: PlayerItems.Item) -> void:
-	pass
-
-
-## Cigarette at the mouth, lighter coming up to it.
-func _pose_lighting() -> void:
-	pass
-
-
-## Short gesture for equip / put away / drop / open.
-func _pose_gesture(_event: PlayerItems.Event) -> void:
+## Move the hands (see [method pose]).
+func _set_pose(_right: StringName, _left: StringName) -> void:
 	pass
 
 
@@ -83,79 +95,61 @@ func _mouth() -> Node3D:
 
 # --- Shared logic -------------------------------------------------------------
 
+## The model in the hand: the one playing an event, else the equipped one.
+func _held_model() -> ItemModel:
+	if _event_model != null and _is_sequence_running():
+		return _event_model
+	var equipped := items.get_equipped_id()
+	return get_model(equipped) if not equipped.is_empty() else null
+
+
 func _refresh() -> void:
 	if items == null:
 		return
-	_cigarette.visible = items.equipped == PlayerItems.Item.CIGARETTE
-	_can.visible = items.equipped == PlayerItems.Item.BEER
-	_cigarette.set_lit(items.cigarette_lit and not _lighting)
-	_cigarette.set_remaining(float(items.drags_left) / PlayerItems.DRAGS_PER_CIGARETTE)
-	if not _opening:
-		_can.set_open(items.beer_open)
+	var equipped := items.get_equipped_id()
+	for item_id in items.get_item_ids():
+		get_model(item_id)
+	for item_id in _models:
+		var model := _models[item_id]
+		model.visible = item_id == equipped or model == _tool
+		if items.has_item(item_id):
+			model.show_state(items.state_of(item_id))
 	if not _is_sequence_running():
-		_pose_rest(items.equipped != PlayerItems.Item.NONE)
+		_set_pose(&"away" if equipped.is_empty() else &"hold", &"away")
 
 
-func _on_event(event: PlayerItems.Event) -> void:
-	if _sequence != null:
-		_sequence.kill()
-	_lighting = false
-	_opening = false
-	_lighter.visible = false
-	_lighter.set_flame(false)
-	_sequence = create_tween()
+func _on_event(item_id: StringName, event: StringName) -> void:
+	_end_event()
+	var item := ItemCatalog.find(item_id)
+	_event_model = get_model(item_id)
+	_sequence = create_tween().set_parallel()
 	match event:
-		PlayerItems.Event.LIGHT:
-			_lighting = true
-			_cigarette.set_lit(false)
-			_lighter.visible = true
-			_pose_lighting()
-			_sequence.tween_callback(_lighter.set_flame.bind(true)).set_delay(LIGHTER_ON_AT)
-			_sequence.tween_callback(_cigarette_catches).set_delay(CIGARETTE_CATCHES_AT - LIGHTER_ON_AT)
-			_sequence.tween_callback(_lighter.set_flame.bind(false)).set_delay(LIGHTER_OFF_AT - CIGARETTE_CATCHES_AT)
-			_sequence.tween_callback(_finish).set_delay(PlayerItems.LIGHT_TIME - LIGHTER_OFF_AT)
-		PlayerItems.Event.DRAG:
-			_pose_to_mouth(PlayerItems.Item.CIGARETTE)
-			_sequence.tween_callback(_cigarette.flare.bind(DRAG_GLOW_TIME)).set_delay(DRAG_GLOW_AT)
-			_sequence.tween_callback(_pose_rest.bind(true)).set_delay(DRAG_LOWER_AT - DRAG_GLOW_AT)
-			_sequence.tween_callback(_exhale).set_delay(PlayerItems.EXHALE_AT - DRAG_LOWER_AT)
-			_sequence.tween_callback(_finish).set_delay(PlayerItems.DRAG_TIME - PlayerItems.EXHALE_AT)
-		PlayerItems.Event.SIP:
-			_pose_to_mouth(PlayerItems.Item.BEER)
-			_sequence.tween_callback(_pose_rest.bind(true)).set_delay(SIP_LOWER_AT)
-			_sequence.tween_callback(_finish).set_delay(PlayerItems.SIP_TIME - SIP_LOWER_AT)
-		PlayerItems.Event.OPEN:
-			_pose_gesture(event)
-			_opening = true
-			_can.set_open(false)
-			_can.set_open(true, true)
-			_sequence.tween_callback(_finish).set_delay(PlayerItems.OPEN_TIME)
+		ItemDefinition.EQUIP:
+			_set_pose(&"hold", &"away")
+		ItemDefinition.PUT_AWAY, ItemDefinition.DROP:
+			_set_pose(&"away", &"away")
 		_:
-			_pose_gesture(event)
-			_sequence.tween_callback(_finish).set_delay(PlayerItems.duration_of(event))
-
-
-func _cigarette_catches() -> void:
-	_lighting = false
-	_cigarette.set_lit(true)
-	_cigarette.flare(0.6)
-
-
-func _exhale() -> void:
-	var world := get_tree().get_first_node_in_group(World.GROUP) as Node3D
-	if world == null:
-		return
-	var smoke := EXHALE_SCENE.instantiate() as Node3D
-	world.add_child(smoke)
-	smoke.global_transform = _mouth().global_transform
+			_event_model.play(event, self)
+	at(item.duration_of(event), _finish)
 
 
 func _finish() -> void:
-	_lighting = false
-	_opening = false
-	_lighter.visible = false
-	_sequence = null
+	_end_event()
 	_refresh()
+
+
+## Stops the current event, if any, and clears what it showed.
+func _end_event() -> void:
+	if _sequence != null:
+		_sequence.kill()
+		_sequence = null
+	if _event_model != null:
+		_event_model.end_event()
+		_event_model = null
+	if _tool != null:
+		_tool.end_event()
+		_tool.visible = false
+		_tool = null
 
 
 func _is_sequence_running() -> bool:

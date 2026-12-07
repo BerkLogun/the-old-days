@@ -3,7 +3,11 @@
 [ext_resource type="Script" path="res://game/player/player.gd" id="1_player"]
 [ext_resource type="Script" path="res://game/player/player_animator.gd" id="2_animator"]
 [ext_resource type="Script" path="res://game/network/player_sync.gd" id="3_sync"]
-[ext_resource type="Script" path="res://game/items/player_items.gd" id="4_items"]
+[ext_resource type="Script" path="res://game/items/item_holder.gd" id="4_items"]
+[ext_resource type="Script" path="res://game/items/item_definition.gd" id="8_item_def"]
+[ext_resource type="Resource" path="res://game/items/cigarette/cigarette.tres" id="9_cigarette"]
+[ext_resource type="Resource" path="res://game/items/lighter/lighter.tres" id="10_lighter"]
+[ext_resource type="Resource" path="res://game/items/beer/beer.tres" id="11_beer"]
 [ext_resource type="Script" path="res://game/interaction/interaction_controller.gd" id="5_interaction"]
 [ext_resource type="Script" path="res://game/items/first_person_items.gd" id="6_first_person"]
 [ext_resource type="Script" path="res://game/items/third_person_items.gd" id="7_third_person"]
@@ -90,30 +94,9 @@ properties/4/spawn = false
 properties/4/replication_mode = 1
 
 [sub_resource type="SceneReplicationConfig" id="ItemsReplication"]
-properties/0/path = NodePath(".:equipped")
+properties/0/path = NodePath(".:net_state")
 properties/0/spawn = true
 properties/0/replication_mode = 2
-properties/1/path = NodePath(".:has_cigarette")
-properties/1/spawn = true
-properties/1/replication_mode = 2
-properties/2/path = NodePath(".:has_lighter")
-properties/2/spawn = true
-properties/2/replication_mode = 2
-properties/3/path = NodePath(".:has_beer")
-properties/3/spawn = true
-properties/3/replication_mode = 2
-properties/4/path = NodePath(".:cigarette_lit")
-properties/4/spawn = true
-properties/4/replication_mode = 2
-properties/5/path = NodePath(".:drags_left")
-properties/5/spawn = true
-properties/5/replication_mode = 2
-properties/6/path = NodePath(".:beer_open")
-properties/6/spawn = true
-properties/6/replication_mode = 2
-properties/7/path = NodePath(".:sips_left")
-properties/7/spawn = true
-properties/7/replication_mode = 2
 
 [node name="Player" type="CharacterBody3D"]
 floor_max_angle = 0.872665
@@ -252,6 +235,7 @@ script = ExtResource("3_sync")
 
 [node name="Items" type="Node" parent="."]
 script = ExtResource("4_items")
+starting_items = Array[ExtResource("8_item_def")]([ExtResource("9_cigarette"), ExtResource("10_lighter"), ExtResource("11_beer")])
 
 [node name="ItemsSync" type="MultiplayerSynchronizer" parent="Items"]
 root_path = NodePath("..")

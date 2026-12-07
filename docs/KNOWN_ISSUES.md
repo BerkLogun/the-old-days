@@ -21,6 +21,14 @@ will be dealt with, or why it is accepted.
   refactor milestones address the first, fourth and fifth (pickups, settings,
   Blender assets) and prepare for sound.
 
+## Changed on purpose
+
+- **Item architecture (B2).** The lighter flame is one marker (`FlameTip`) for
+  first and third person, so in third person the flame now sits right under
+  the cigarette tip (it was a few cm off). A dropped lit cigarette shows how
+  much was actually left instead of a fixed stub. Everything else matched the
+  v0.1 screenshots.
+
 ## Fixed
 
 - **Flaky network tests (v0.1).** Test probes started their scripts once N

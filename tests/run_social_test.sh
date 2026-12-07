@@ -91,8 +91,8 @@ grep -q "^\[Social seen\] player=$HOST_ID open_can$" "$LOGS/Late.log"; check $? 
 
 echo "Final state, same everywhere"
 state_of() { grep "^\[Social state\] player=$2 " "$LOGS/$1.log" | sed -E 's/^\[Social state\] //'; }
-ALICE_STATE="player=$ALICE_ID name=Alice equipped=NONE cigarette=false lighter=true beer=false lit=false drags=8 open=false sips=5"
-HOST_STATE="player=$HOST_ID name=Host equipped=BEER cigarette=true lighter=true beer=true lit=false drags=10 open=true sips=5"
+ALICE_STATE="player=$ALICE_ID name=Alice equipped=none carried=lighter"
+HOST_STATE="player=$HOST_ID name=Host equipped=beer carried=cigarette(drags_left=10,lit=false) lighter beer(open=true,sips_left=5)"
 for observer in Host Alice Bob Late; do
 	[ "$(state_of $observer "$ALICE_ID")" = "$ALICE_STATE" ]; check $? "$observer: Alice $(state_of $observer "$ALICE_ID" | cut -d' ' -f3-)"
 	[ "$(state_of $observer "$HOST_ID")" = "$HOST_STATE" ]; check $? "$observer: Host $(state_of $observer "$HOST_ID" | cut -d' ' -f3-)"

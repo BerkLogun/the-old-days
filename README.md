@@ -48,7 +48,7 @@ port forwarding, CGNAT and the Tailscale / ZeroTier route.
   - A lit cigarette can't be put away: smoke it or flick it away with `G`.
   - The HUD shows what the keys do right now and why something can't be done
     ("No lighter.", "It's empty.").
-- Item networking: the host owns everyone's item state (`PlayerItems`). Your click is
+- Item networking: the host owns everyone's item state (`ItemHolder`). Your click is
   a request to the host, which checks it came from the item's owner and is allowed
   right now, then changes the state (replicated to all, also to late joiners) and
   announces the action so everyone plays the animation. Forged requests for someone
@@ -129,10 +129,19 @@ tools/export_release.sh --macos   # also build/TheOldDays-<version>-macos.zip
 
 Tuning (Player scene / script, inspector): `walk_speed`, `sprint_speed`, `jump_velocity`,
 acceleration, `mouse_sensitivity`, `eye_height`, `view_bob_amount`.
-Items: durations and counts at the top of `game/items/player_items.gd`; first-person
-hand poses in `game/items/first_person_items.gd`; third-person hand targets in
-`game/player/player_animator.gd`; timing inside the animations (flame on, ember
-catches, hand lowers) in `game/items/held_item_presenter.gd`.
+Items: counts, durations, number key and texts in each item's `.tres`
+(`game/items/cigarette/cigarette.tres`, `beer/beer.tres`, `lighter/lighter.tres`);
+timing inside an animation (flame on, ember catches, hand lowers) and how the item sits
+in the hand at the top of its model script (`cigarette_model.gd`, ...); the shared
+first-person hand poses in `game/items/item_model.gd`; third-person hand targets in
+`game/player/player_animator.gd`.
+
+Adding an item: a folder `game/items/<item>/` with a model scene whose root script
+extends `ItemModel` (with `Marker3D`s for the points other code aims at, like `Tip`),
+an `ItemDefinition` `.tres` (subclass it for items with rules or state, like
+`CigaretteDefinition`), an entry in `game/items/item_catalog.tres`, and, to start with
+it, an entry in `starting_items` on the Player scene's `Items` node. Number keys
+`item_slot_1`... map to `slot`.
 
 ## Layout
 
@@ -142,8 +151,8 @@ catches, hand lowers) in `game/items/held_item_presenter.gd`.
 | `game/core/` | App root (`main.tscn`): low-res 3D viewport + UI layer, menu/world switching |
 | `game/network/` | `Network` autoload (sessions, roster), `PlayerSpawner`, `PlayerSync` |
 | `game/player/` | Player (CharacterBody3D): body, first-person hands, items, sync; `PlayerAnimator` |
-| `game/items/` | `PlayerItems` (host-validated item state and actions), `FirstPersonItems` / `ThirdPersonItems` (from `HeldItemPresenter`), `DroppedItem` + spawner |
-| `game/items/<item>/` | One folder per item: cigarette (and breathed-out smoke), beer, lighter |
+| `game/items/` | `ItemDefinition` (an item's rules, one `.tres` each) + `ItemCatalog`; `ItemHolder` (host-validated carried items and actions); `ItemModel` (base of item scenes); `FirstPersonItems` / `ThirdPersonItems` (from `HeldItemPresenter`); `DroppedItem` + spawner |
+| `game/items/<item>/` | One folder per item: definition (`.tres` + script), model scene + script; cigarette (and breathed-out smoke), beer, lighter |
 | `game/interaction/` | `InteractionController` (local input, HUD hints) |
 | `game/world/` | Greybox test world, `GreyboxBlock` |
 | `game/ui/` | Host / Join menu (UI only, emits signals), in-game HUD |

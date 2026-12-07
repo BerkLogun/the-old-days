@@ -14,30 +14,31 @@ extends Node
 
 const MAIN_SCENE := "res://game/core/main.tscn"
 
+## Steps are [seconds after start, action, item id (for EQUIP)].
 const SMOKE_SCRIPT := [
-	[1.0, PlayerItems.Action.TOGGLE_CIGARETTE],
-	[2.0, PlayerItems.Action.USE],  # light
-	[4.5, PlayerItems.Action.USE],  # drag
-	[7.5, PlayerItems.Action.USE],  # drag
-	[10.5, PlayerItems.Action.DROP],  # flick the butt
-	[11.5, PlayerItems.Action.TOGGLE_BEER],
-	[12.5, PlayerItems.Action.USE],  # open
-	[14.0, PlayerItems.Action.USE],  # sip
-	[16.5, PlayerItems.Action.DROP],
+	[1.0, ItemHolder.Action.EQUIP, &"cigarette"],
+	[2.0, ItemHolder.Action.USE],  # light
+	[4.5, ItemHolder.Action.USE],  # drag
+	[7.5, ItemHolder.Action.USE],  # drag
+	[10.5, ItemHolder.Action.DROP],  # flick the butt
+	[11.5, ItemHolder.Action.EQUIP, &"beer"],
+	[12.5, ItemHolder.Action.USE],  # open
+	[14.0, ItemHolder.Action.USE],  # sip
+	[16.5, ItemHolder.Action.DROP],
 ]
 const SMOKE_LOOP_SCRIPT := [
-	[1.0, PlayerItems.Action.TOGGLE_CIGARETTE],
-	[2.0, PlayerItems.Action.USE],  # light
-	[5.0, PlayerItems.Action.USE], [8.0, PlayerItems.Action.USE], [11.0, PlayerItems.Action.USE],
-	[14.0, PlayerItems.Action.USE], [17.0, PlayerItems.Action.USE], [20.0, PlayerItems.Action.USE],
-	[23.0, PlayerItems.Action.USE], [26.0, PlayerItems.Action.USE], [29.0, PlayerItems.Action.USE],
+	[1.0, ItemHolder.Action.EQUIP, &"cigarette"],
+	[2.0, ItemHolder.Action.USE],  # light
+	[5.0, ItemHolder.Action.USE], [8.0, ItemHolder.Action.USE], [11.0, ItemHolder.Action.USE],
+	[14.0, ItemHolder.Action.USE], [17.0, ItemHolder.Action.USE], [20.0, ItemHolder.Action.USE],
+	[23.0, ItemHolder.Action.USE], [26.0, ItemHolder.Action.USE], [29.0, ItemHolder.Action.USE],
 ]
 ## Turn rate while wandering (rad/s): a circle of about 6 m radius at walking speed.
 const WANDER_TURN := 0.6
 const DRINK_SCRIPT := [
-	[1.0, PlayerItems.Action.TOGGLE_BEER],
-	[2.0, PlayerItems.Action.USE],  # open
-	[3.5, PlayerItems.Action.USE],  # sip
+	[1.0, ItemHolder.Action.EQUIP, &"beer"],
+	[2.0, ItemHolder.Action.USE],  # open
+	[3.5, ItemHolder.Action.USE],  # sip
 ]
 
 var _main: Main
@@ -85,8 +86,8 @@ func _process(delta: float) -> void:
 func _watch(player: Player) -> void:
 	_watched[player] = true
 	var id := int(String(player.name))
-	player.get_items().event_played.connect(func(event: PlayerItems.Event) -> void:
-		print("[Social event] player=%d event=%s" % [id, PlayerItems.Event.keys()[event]]))
+	player.get_items().event_played.connect(func(_item_id: StringName, event: StringName) -> void:
+		print("[Social event] player=%d event=%s" % [id, String(event).to_upper()]))
 
 
 ## What another player's items look like on this screen right now.
@@ -147,8 +148,8 @@ func _run_script() -> void:
 		if victim != null:
 			print("[Social] spoofing player %s" % victim.name)
 			# Bypass request() and send the raw RPC, like a modified client would.
-			victim.get_items()._request.rpc_id(1, PlayerItems.Action.USE)
-			victim.get_items()._request.rpc_id(1, PlayerItems.Action.DROP)
+			victim.get_items()._request.rpc_id(1, ItemHolder.Action.USE, &"")
+			victim.get_items()._request.rpc_id(1, ItemHolder.Action.DROP, &"")
 
 
 func _play(steps: Array) -> void:
@@ -157,8 +158,9 @@ func _play(steps: Array) -> void:
 	for step in steps:
 		await get_tree().create_timer(step[0] - elapsed).timeout
 		elapsed = step[0]
-		print("[Social] request %s" % PlayerItems.Action.keys()[step[1]])
-		items.request(step[1])
+		var item_id: StringName = step[2] if step.size() > 2 else &""
+		print("[Social] request %s %s" % [ItemHolder.Action.keys()[step[1]], item_id])
+		items.request(step[1], item_id)
 
 
 func _local_player() -> Player:
@@ -180,10 +182,12 @@ func _report() -> void:
 	print("[Social self] id=%d" % multiplayer.get_unique_id())
 	for player in world.get_node("Players").get_children():
 		var items := (player as Player).get_items()
-		print("[Social state] player=%s name=%s equipped=%s cigarette=%s lighter=%s beer=%s lit=%s drags=%d open=%s sips=%d" % [
-			player.name, (player as Player).player_name, PlayerItems.Item.keys()[items.equipped],
-			items.has_cigarette, items.has_lighter, items.has_beer, items.cigarette_lit,
-			items.drags_left, items.beer_open, items.sips_left])
+		var carried := PackedStringArray()
+		for item_id in items.get_item_ids():
+			carried.append(String(item_id) + _describe(items.state_of(item_id)))
+		var equipped := items.get_equipped_id()
+		print("[Social state] player=%s name=%s equipped=%s carried=%s" % [player.name,
+				(player as Player).player_name, equipped if equipped != &"" else &"none", " ".join(carried)])
 	for id in _moved:
 		print("[Social moved] player=%d metres=%.1f" % [id, _moved[id][1]])
 	if Network.is_host():
@@ -195,5 +199,30 @@ func _report() -> void:
 	for drop in world.get_node("DroppedItems").get_children():
 		var item := drop as DroppedItem
 		# "fell": this machine played the falling animation (it saw the drop happen).
-		print("[Social drop] %s kind=%s at=%.2f,%.2f,%.2f fell=%s" % [item.name, DroppedItem.Kind.keys()[item.kind],
-				item.position.x, item.position.y, item.position.z, item._fall != Vector3.ZERO])
+		print("[Social drop] %s kind=%s at=%.2f,%.2f,%.2f fell=%s" % [item.name, _drop_kind(item),
+				item.position.x, item.position.y, item.position.z, item.fell()])
+
+
+## "(key=value,...)" with sorted keys, or "" for an item without state.
+func _describe(state: Dictionary) -> String:
+	if state.is_empty():
+		return ""
+	var keys := state.keys()
+	keys.sort()
+	var parts := PackedStringArray()
+	for key in keys:
+		parts.append("%s=%s" % [key, state[key]])
+	return "(%s)" % ",".join(parts)
+
+
+## What a dropped item looks like, named the way the test script expects.
+func _drop_kind(item: DroppedItem) -> String:
+	var state := item.item_state
+	match item.item_id:
+		&"cigarette":
+			return "BUTT" if state.get("lit", false) else "CIGARETTE"
+		&"beer":
+			if not state.get("open", false):
+				return "CLOSED_CAN"
+			return "OPEN_CAN" if state.get("sips_left", 0) > 0 else "EMPTY_CAN"
+	return String(item.item_id).to_upper()

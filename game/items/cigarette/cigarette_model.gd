@@ -1,13 +1,36 @@
 class_name CigaretteModel
-extends Node3D
+extends ItemModel
 ## Low-poly cigarette. Points along -Z (filter at the origin, tip forward).
-## Visual only: whoever owns it decides when it is lit and how much is left.
+## Markers: "Tip" (the burning end; follows the ember as it burns down).
+##
+## Plays lighting (the lighter comes up to the tip, the ember catches) and
+## drags (hand to mouth, ember glows, smoke breathed out).
+
+const EXHALE_SCENE: PackedScene = preload("res://game/items/cigarette/exhale_smoke.tscn")
 
 ## Paper length of a fresh cigarette (metres).
 const PAPER_LENGTH := 0.062
+## A dropped, lit cigarette keeps smouldering this long (seconds).
+const SMOULDER_TIME := 8.0
+
+# Moments within the animations (seconds from the start of the event).
+const LIGHTER_ON_AT := 0.45
+const CATCHES_AT := 1.15
+const LIGHTER_OFF_AT := 1.45
+const DRAG_GLOW_AT := 0.5
+const DRAG_GLOW_TIME := 0.8
+const DRAG_LOWER_AT := 1.35
+const EXHALE_AT := 1.7
+
+## First person: in the right hand, angled a little inwards.
+const FP_IN_HAND := Vector3(-0.034, 0.012, -0.03)
+const FP_YAW_DEGREES := 12.0
 
 var _lit := false
 var _glow := 0.0
+## While lighting: not shown lit until the flame reaches it, even if the
+## host's "lit" state arrives earlier.
+var _waiting_for_flame := false
 
 @onready var _paper: Node3D = $Body/Paper
 @onready var _ember: MeshInstance3D = $Body/Ember
@@ -17,6 +40,50 @@ var _glow := 0.0
 
 func _ready() -> void:
 	set_lit(false)
+
+
+func show_state(state: Dictionary) -> void:
+	set_lit(state.get("lit", false) and not _waiting_for_flame)
+	set_remaining((definition as CigaretteDefinition).remaining(state))
+
+
+## Lying on the ground; a lit one smoulders for a while, then goes out.
+func show_dropped(state: Dictionary) -> Transform3D:
+	show_state(state)
+	if _lit:
+		get_tree().create_timer(SMOULDER_TIME).timeout.connect(set_lit.bind(false))
+	# On its side: lift it by its radius.
+	return Transform3D(Basis.IDENTITY, Vector3(0.0, 0.005, 0.03))
+
+
+func play(event: StringName, hands: HeldItemPresenter) -> void:
+	match event:
+		CigaretteDefinition.LIGHT:
+			var lighter := hands.get_model((definition as CigaretteDefinition).lighter_id) as LighterModel
+			_waiting_for_flame = true
+			set_lit(false)
+			hands.show_tool(lighter, &"FlameTip", &"Tip")
+			hands.pose(&"mouth", &"tool")
+			hands.at(LIGHTER_ON_AT, lighter.set_flame.bind(true))
+			hands.at(CATCHES_AT, _catch)
+			hands.at(LIGHTER_OFF_AT, lighter.set_flame.bind(false))
+		CigaretteDefinition.DRAG:
+			hands.pose(&"mouth")
+			hands.at(DRAG_GLOW_AT, flare.bind(DRAG_GLOW_TIME))
+			hands.at(DRAG_LOWER_AT, hands.pose.bind(&"hold"))
+			hands.at(EXHALE_AT, hands.spawn_at_mouth.bind(EXHALE_SCENE))
+
+
+func end_event() -> void:
+	if _waiting_for_flame:
+		_waiting_for_flame = false
+		set_lit(true)
+
+
+func _catch() -> void:
+	_waiting_for_flame = false
+	set_lit(true)
+	flare(0.6)
 
 
 func set_lit(lit: bool) -> void:
@@ -43,6 +110,23 @@ func flare(seconds: float) -> void:
 ## Stops new smoke (e.g. a dropped butt going out) but lets old smoke fade.
 func stop_smoke() -> void:
 	_tip_smoke.emitting = false
+
+
+func fp_in_hand() -> Transform3D:
+	return Transform3D(Basis(Vector3.UP, deg_to_rad(FP_YAW_DEGREES)), FP_IN_HAND)
+
+
+## Held between the fingers, pointing forward and down; at the mouth the
+## filter slides to the lips.
+func tp_place(hands: ThirdPersonItems, at_mouth: float) -> void:
+	var body := hands.body_basis()
+	var forward := -body.z
+	var hand := hands.right_hand.global_position
+	var lips := hands.mouth.global_position
+	var held_dir := (forward + body.x * 0.35 - body.y * 0.6).normalized()
+	var smoking_dir := (forward + body.x * 0.45 - body.y * 0.3).normalized()
+	var tip_dir := held_dir.slerp(smoking_dir, at_mouth)
+	place(Basis.looking_at(tip_dir, body.y), hand.lerp(lips + forward * 0.01, at_mouth))
 
 
 func _process(delta: float) -> void:

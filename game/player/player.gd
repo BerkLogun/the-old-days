@@ -57,7 +57,7 @@ var remote_sample_time := 0.0
 @onready var _camera_pivot: Node3D = $CameraPivot
 @onready var _camera: Camera3D = $CameraPivot/Camera3D
 @onready var _name_plate: Label3D = $NamePlate
-@onready var _items: PlayerItems = $Items
+@onready var _items: ItemHolder = $Items
 
 
 func _ready() -> void:
@@ -94,7 +94,7 @@ func _ready() -> void:
 
 
 ## Gives this player to [param peer_id]: that machine moves it. Its items
-## stay under the host's authority (see PlayerItems). Call before adding to
+## stay under the host's authority (see ItemHolder). Call before adding to
 ## the tree.
 func set_owner_peer(peer_id: int) -> void:
 	set_multiplayer_authority(peer_id)
@@ -102,7 +102,7 @@ func set_owner_peer(peer_id: int) -> void:
 
 
 ## What this player carries.
-func get_items() -> PlayerItems:
+func get_items() -> ItemHolder:
 	return _items
 
 
