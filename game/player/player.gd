@@ -32,6 +32,8 @@ extends CharacterBody3D
 ## Camera bob cycles per metre walked (two steps per stride).
 @export var view_bob_per_meter := 1.1
 
+## The character model's T-shirt material, tinted per player.
+const SHIRT_MATERIAL := "M_CharacterShirt"
 ## Shirt colours, picked per player so friends are easy to tell apart.
 const SHIRT_COLORS: Array[Color] = [
 	Color(0.3, 0.36, 0.5), Color(0.55, 0.22, 0.2), Color(0.28, 0.45, 0.28),
@@ -210,9 +212,11 @@ func _update_remote(delta: float) -> void:
 
 
 func _apply_shirt_color() -> void:
-	var torso := $VisualRoot/BodyMesh as MeshInstance3D
-	var shirt := torso.mesh.surface_get_material(0).duplicate() as ShaderMaterial
-	var peer_id := get_multiplayer_authority()
-	shirt.set_shader_parameter(&"albedo_color", SHIRT_COLORS[absi(hash(peer_id)) % SHIRT_COLORS.size()])
-	for mesh_path in ["VisualRoot/BodyMesh", "VisualRoot/LeftArm/Mesh", "VisualRoot/RightArm/Mesh"]:
-		(get_node(mesh_path) as MeshInstance3D).material_override = shirt
+	var body := _visual_root.find_child("Body", true, false) as MeshInstance3D
+	var color := SHIRT_COLORS[absi(hash(get_multiplayer_authority())) % SHIRT_COLORS.size()]
+	for surface in body.mesh.get_surface_count():
+		var material := body.mesh.surface_get_material(surface)
+		if material.resource_path.get_file().get_basename() == SHIRT_MATERIAL:
+			var shirt := material.duplicate() as ShaderMaterial
+			shirt.set_shader_parameter(&"albedo_color", color)
+			body.set_surface_override_material(surface, shirt)

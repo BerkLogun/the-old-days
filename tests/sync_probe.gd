@@ -115,11 +115,11 @@ func _run_script() -> void:
 		if player == null:
 			print("[Probe saw] peer=%s left before the report" % peer)
 			continue
-		var head := player.get_node("VisualRoot/Head") as Node3D
+		var animator := player.get_node("VisualRoot") as PlayerAnimator
 		var ratio := float(s.stalled_frames) / maxf(1.0, float(s.moving_frames))
 		print("[Probe saw] peer=%s moved=%.2f max_step=%.3f max_speed=%.2f spikes=%d stall=%.3f states=%s yaw=%.3f head_pitch=%.3f final=%s" % [
 			peer, s.start.distance_to(player.global_position), s.max_step, s.max_speed, s.spikes, ratio,
-			",".join(PackedStringArray(s.states.keys())), player.rotation.y, head.rotation.x,
+			",".join(PackedStringArray(s.states.keys())), player.rotation.y, animator.look_pitch,
 			_fmt(player.global_position)])
 	await get_tree().create_timer(2.0).timeout
 	_main.quit()

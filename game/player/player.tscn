@@ -1,5 +1,4 @@
 [gd_scene format=3]
-
 [ext_resource type="Script" path="res://game/player/player.gd" id="1_player"]
 [ext_resource type="Script" path="res://game/player/player_animator.gd" id="2_animator"]
 [ext_resource type="Script" path="res://game/network/player_sync.gd" id="3_sync"]
@@ -12,67 +11,12 @@
 [ext_resource type="Script" path="res://game/interaction/interactor.gd" id="12_interactor"]
 [ext_resource type="Script" path="res://game/items/first_person_items.gd" id="6_first_person"]
 [ext_resource type="Script" path="res://game/items/third_person_items.gd" id="7_third_person"]
-[ext_resource type="Shader" path="res://shaders/retro_model.gdshader" id="retro_model"]
+[ext_resource type="PackedScene" path="res://assets/models/characters/Character_Player_Base.glb" id="13_character"]
+[ext_resource type="PackedScene" path="res://assets/models/characters/Character_ArmFP_01.glb" id="14_arm"]
 
 [sub_resource type="CapsuleShape3D" id="Shape_body"]
 radius = 0.35
 height = 1.8
-
-[sub_resource type="ShaderMaterial" id="Mat_shirt"]
-shader = ExtResource("retro_model")
-shader_parameter/albedo_color = Color(0.3, 0.36, 0.5, 1)
-
-[sub_resource type="BoxMesh" id="Mesh_torso"]
-material = SubResource("Mat_shirt")
-size = Vector3(0.46, 0.62, 0.26)
-
-[sub_resource type="BoxMesh" id="Mesh_upper_arm"]
-material = SubResource("Mat_shirt")
-size = Vector3(0.13, 0.32, 0.13)
-
-[sub_resource type="ShaderMaterial" id="Mat_trousers"]
-shader = ExtResource("retro_model")
-shader_parameter/albedo_color = Color(0.2, 0.2, 0.24, 1)
-
-[sub_resource type="BoxMesh" id="Mesh_leg"]
-material = SubResource("Mat_trousers")
-size = Vector3(0.17, 0.8, 0.19)
-
-[sub_resource type="ShaderMaterial" id="Mat_skin"]
-shader = ExtResource("retro_model")
-shader_parameter/albedo_color = Color(0.85, 0.66, 0.52, 1)
-
-[sub_resource type="BoxMesh" id="Mesh_forearm"]
-material = SubResource("Mat_skin")
-size = Vector3(0.1, 0.3, 0.1)
-
-[sub_resource type="BoxMesh" id="Mesh_head"]
-material = SubResource("Mat_skin")
-size = Vector3(0.3, 0.32, 0.3)
-
-[sub_resource type="BoxMesh" id="Mesh_hand"]
-material = SubResource("Mat_skin")
-size = Vector3(0.1, 0.1, 0.1)
-
-[sub_resource type="ShaderMaterial" id="Mat_hair"]
-shader = ExtResource("retro_model")
-shader_parameter/albedo_color = Color(0.16, 0.12, 0.1, 1)
-
-[sub_resource type="BoxMesh" id="Mesh_hair"]
-material = SubResource("Mat_hair")
-size = Vector3(0.32, 0.09, 0.32)
-
-[sub_resource type="BoxMesh" id="Mesh_nose"]
-material = SubResource("Mat_skin")
-size = Vector3(0.05, 0.07, 0.06)
-
-[sub_resource type="BoxMesh" id="Mesh_fp_hand"]
-material = SubResource("Mat_skin")
-size = Vector3(0.05, 0.045, 0.08)
-
-[sub_resource type="BoxMesh" id="Mesh_fp_forearm"]
-material = SubResource("Mat_skin")
-size = Vector3(0.042, 0.042, 0.22)
 
 [sub_resource type="SceneReplicationConfig" id="Replication"]
 properties/0/path = NodePath(".:net_time")
@@ -107,77 +51,7 @@ shape = SubResource("Shape_body")
 [node name="VisualRoot" type="Node3D" parent="."]
 script = ExtResource("2_animator")
 
-[node name="BodyMesh" type="MeshInstance3D" parent="VisualRoot"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.11, 0)
-mesh = SubResource("Mesh_torso")
-
-[node name="Head" type="Node3D" parent="VisualRoot"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.44, 0)
-
-[node name="HeadMesh" type="MeshInstance3D" parent="VisualRoot/Head"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.18, 0)
-mesh = SubResource("Mesh_head")
-
-[node name="Hair" type="MeshInstance3D" parent="VisualRoot/Head/HeadMesh"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.16, 0.02)
-mesh = SubResource("Mesh_hair")
-
-[node name="Nose" type="MeshInstance3D" parent="VisualRoot/Head/HeadMesh"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.02, -0.17)
-mesh = SubResource("Mesh_nose")
-
-[node name="Mouth" type="Marker3D" parent="VisualRoot/Head"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.09, -0.17)
-
-[node name="LeftArm" type="Node3D" parent="VisualRoot"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.3, 1.38, 0)
-
-[node name="Mesh" type="MeshInstance3D" parent="VisualRoot/LeftArm"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.15, 0)
-mesh = SubResource("Mesh_upper_arm")
-
-[node name="Elbow" type="Node3D" parent="VisualRoot/LeftArm"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.3, 0)
-
-[node name="Mesh" type="MeshInstance3D" parent="VisualRoot/LeftArm/Elbow"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.14, 0)
-mesh = SubResource("Mesh_forearm")
-
-[node name="Hand" type="MeshInstance3D" parent="VisualRoot/LeftArm/Elbow"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.33, 0)
-mesh = SubResource("Mesh_hand")
-
-[node name="RightArm" type="Node3D" parent="VisualRoot"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.3, 1.38, 0)
-
-[node name="Mesh" type="MeshInstance3D" parent="VisualRoot/RightArm"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.15, 0)
-mesh = SubResource("Mesh_upper_arm")
-
-[node name="Elbow" type="Node3D" parent="VisualRoot/RightArm"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.3, 0)
-
-[node name="Mesh" type="MeshInstance3D" parent="VisualRoot/RightArm/Elbow"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.14, 0)
-mesh = SubResource("Mesh_forearm")
-
-[node name="Hand" type="MeshInstance3D" parent="VisualRoot/RightArm/Elbow"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.33, 0)
-mesh = SubResource("Mesh_hand")
-
-[node name="LeftLeg" type="Node3D" parent="VisualRoot"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.11, 0.8, 0)
-
-[node name="Mesh" type="MeshInstance3D" parent="VisualRoot/LeftLeg"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.4, 0)
-mesh = SubResource("Mesh_leg")
-
-[node name="RightLeg" type="Node3D" parent="VisualRoot"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.11, 0.8, 0)
-
-[node name="Mesh" type="MeshInstance3D" parent="VisualRoot/RightLeg"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.4, 0)
-mesh = SubResource("Mesh_leg")
+[node name="Character" parent="VisualRoot" instance=ExtResource("13_character")]
 
 [node name="CameraPivot" type="Node3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.6, 0)
@@ -192,23 +66,14 @@ script = ExtResource("6_first_person")
 
 [node name="RightHand" type="Node3D" parent="CameraPivot/Camera3D/FirstPersonItems"]
 
-[node name="Mesh" type="MeshInstance3D" parent="CameraPivot/Camera3D/FirstPersonItems/RightHand"]
-mesh = SubResource("Mesh_fp_hand")
-
-[node name="Forearm" type="MeshInstance3D" parent="CameraPivot/Camera3D/FirstPersonItems/RightHand"]
-transform = Transform3D(1, 0, 0, 0, 0.965926, 0.258819, 0, -0.258819, 0.965926, 0.012, -0.03, 0.14)
-mesh = SubResource("Mesh_fp_forearm")
+[node name="Arm" parent="CameraPivot/Camera3D/FirstPersonItems/RightHand" instance=ExtResource("14_arm")]
 
 [node name="Item" type="Node3D" parent="CameraPivot/Camera3D/FirstPersonItems/RightHand"]
 
 [node name="LeftHand" type="Node3D" parent="CameraPivot/Camera3D/FirstPersonItems"]
 
-[node name="Mesh" type="MeshInstance3D" parent="CameraPivot/Camera3D/FirstPersonItems/LeftHand"]
-mesh = SubResource("Mesh_fp_hand")
-
-[node name="Forearm" type="MeshInstance3D" parent="CameraPivot/Camera3D/FirstPersonItems/LeftHand"]
-transform = Transform3D(1, 0, 0, 0, 0.965926, 0.258819, 0, -0.258819, 0.965926, -0.012, -0.03, 0.14)
-mesh = SubResource("Mesh_fp_forearm")
+[node name="Arm" parent="CameraPivot/Camera3D/FirstPersonItems/LeftHand" instance=ExtResource("14_arm")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
 
 [node name="Item" type="Node3D" parent="CameraPivot/Camera3D/FirstPersonItems/LeftHand"]
 
@@ -239,12 +104,9 @@ starting_items = Array[ExtResource("8_item_def")]([ExtResource("9_cigarette"), E
 root_path = NodePath("..")
 replication_config = SubResource("ItemsReplication")
 
-[node name="ThirdPersonItems" type="Node3D" parent="." node_paths=PackedStringArray("animator", "right_hand", "left_hand", "mouth")]
+[node name="ThirdPersonItems" type="Node3D" parent="." node_paths=PackedStringArray("animator")]
 script = ExtResource("7_third_person")
 animator = NodePath("../VisualRoot")
-right_hand = NodePath("../VisualRoot/RightArm/Elbow/Hand")
-left_hand = NodePath("../VisualRoot/LeftArm/Elbow/Hand")
-mouth = NodePath("../VisualRoot/Head/Mouth")
 
 [node name="InteractionController" type="Node" parent="."]
 script = ExtResource("5_interaction")

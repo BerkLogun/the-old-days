@@ -14,9 +14,17 @@ const MOUTH_BLEND := 0.15
 const TOOL_ABOVE_HAND := 0.02
 
 @export var animator: PlayerAnimator
-@export var right_hand: Node3D
-@export var left_hand: Node3D
-@export var mouth: Node3D
+
+## The body's hand and lip markers (from the character model, via the animator).
+var right_hand: Node3D:
+	get:
+		return animator.right_hand
+var left_hand: Node3D:
+	get:
+		return animator.left_hand
+var mouth: Node3D:
+	get:
+		return animator.mouth
 
 
 ## The body's orientation (no scale), for placing items.

@@ -25,6 +25,9 @@ CATEGORIES = {
 	"characters": ("Character_", 3000),
 }
 MAX_TEXTURE = 256
+## Every character rig has exactly these bones (the game poses them by name).
+HUMANOID_BONES = {"hips", "spine", "chest", "neck", "head"} | {
+	"%s.%s" % (bone, side) for bone in ("upperarm", "forearm", "hand", "thigh", "shin", "foot") for side in "LR"}
 NAME = re.compile(r"^[A-Z][A-Za-z0-9]*$")
 FILE_NAME = re.compile(r"^[A-Z][A-Za-z]*_[A-Z][A-Za-z0-9]*(_[A-Za-z0-9]+)*$")
 
@@ -57,8 +60,22 @@ def validate() -> list[str]:
 			if not obj.material_slots or any(s.material is None for s in obj.material_slots):
 				errors.append("Mesh %s has an empty material slot" % obj.name)
 			triangles += kit.triangle_count(obj)
+			rig = obj.find_armature()
+			if rig is not None:
+				bones = {b.name for b in rig.data.bones}
+				unweighted = [v.index for v in obj.data.vertices
+					if sum(g.weight for g in v.groups if obj.vertex_groups[g.group].name in bones) <= 0.0]
+				if unweighted:
+					errors.append("Mesh %s: %d vertices have no bone weights" % (obj.name, len(unweighted)))
+		elif obj.type == "ARMATURE":
+			names = {b.name for b in obj.data.bones}
+			if category != "characters":
+				errors.append("Armature %s: only characters have rigs" % obj.name)
+			elif names != HUMANOID_BONES:
+				errors.append("Armature %s: bones should be exactly %s (missing %s, extra %s)" % (
+					obj.name, ", ".join(sorted(HUMANOID_BONES)), sorted(HUMANOID_BONES - names), sorted(names - HUMANOID_BONES)))
 		elif obj.type not in ("CAMERA", "LIGHT"):
-			errors.append("%s is a %s; only meshes and empties are exported" % (obj.name, obj.type))
+			errors.append("%s is a %s; only meshes, empties and armatures are exported" % (obj.name, obj.type))
 		if any(abs(s - 1.0) > 1e-4 for s in obj.scale):
 			errors.append("%s has scale %s: apply it (Ctrl+A > Scale)" % (obj.name, tuple(obj.scale)))
 	if triangles > budget:

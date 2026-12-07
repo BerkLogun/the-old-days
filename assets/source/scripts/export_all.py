@@ -35,6 +35,8 @@ def export() -> str:
 		export_lights=False,
 		export_extras=False,
 		export_tangents=False,
+		export_skins=True,
+		export_animations=False,
 	)
 	print("Exported", os.path.relpath(out, kit.ROOT))
 	return out

@@ -1,10 +1,11 @@
 """Renders the open .blend from three sides into one PNG, for reviewing an asset.
 
 	blender -b assets/source/blender/props/Prop_Cigarette_01.blend \
-		--python assets/source/scripts/render_preview.py -- preview.png [view size px]
+		--python assets/source/scripts/render_preview.py -- preview.png [view size px] [min z]
 
 Nothing is saved to the .blend. The views: front three-quarter, back three-quarter,
-and from above.
+and from above. Props show their front (-Y), characters theirs (+Y). With min z,
+only what is above that height is framed (e.g. 1.5 for a character's head).
 """
 
 import math
@@ -18,7 +19,11 @@ from mathutils import Vector
 ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 OUT = os.path.abspath(ARGS[0] if ARGS else "preview.png")
 SIZE = int(ARGS[1]) if len(ARGS) > 1 else 420
+MIN_Z = float(ARGS[2]) if len(ARGS) > 2 else -1e9
+CHARACTER = os.sep + "characters" + os.sep in bpy.data.filepath
 VIEWS = [(-35.0, 18.0), (145.0, 18.0), (-35.0, 62.0)]  # (around Z from -Y, elevation)
+if CHARACTER:
+	VIEWS = [(yaw + 180.0, pitch * 0.6) for yaw, pitch in VIEWS]
 
 
 def bounds():
@@ -27,8 +32,10 @@ def bounds():
 	for obj in bpy.context.scene.objects:
 		if obj.type != "MESH":
 			continue
-		for corner in obj.bound_box:
-			p = obj.matrix_world @ Vector(corner)
+		for v in obj.data.vertices:
+			p = obj.matrix_world @ v.co
+			if p.z < MIN_Z:
+				continue
 			lo = Vector(map(min, lo, p))
 			hi = Vector(map(max, hi, p))
 	return lo, hi

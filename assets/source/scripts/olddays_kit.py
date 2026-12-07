@@ -242,7 +242,8 @@ def loft(name, section, rings, bands, cap_bottom=None, cap_top=None, material=No
 	"""Sweeps a closed 2D section up through rings to make a lathe-like mesh.
 
 	section: unit points (circle(), superellipse()), counter-clockwise.
-	rings: [(z, scale_x, scale_y)] from bottom to top, in the object's space.
+	rings: [(z, scale_x, scale_y)] or [(z, scale_x, scale_y, centre_x, centre_y)]
+		from bottom to top, in the object's space.
 	bands: for each gap between rings, (uv_rect, v_bottom, v_top): the texture
 		wraps once around inside uv_rect, v_* are 0..1 inside it.
 	cap_bottom / cap_top: a uv_rect to close that end (the section is mapped
@@ -256,7 +257,8 @@ def loft(name, section, rings, bands, cap_bottom=None, cap_top=None, material=No
 	# Texture u runs with the distance around the section.
 	lengths = [math.dist(section[i], section[(i + 1) % n]) for i in range(n)]
 	arc = [sum(lengths[:i]) / sum(lengths) for i in range(n + 1)]
-	verts = [[bm.verts.new((x * sx, y * sy, z)) for x, y in section] for z, sx, sy in rings]
+	rings = [tuple(r) + (0.0, 0.0)[len(r) - 3:] for r in rings]
+	verts = [[bm.verts.new((x * sx + cx, y * sy + cy, z)) for x, y in section] for z, sx, sy, cx, cy in rings]
 	for r, (rect, vb, vt) in enumerate(bands):
 		u0, v0, u1, v1 = rect
 		for i in range(n):
@@ -362,3 +364,91 @@ def _finish(mesh, name, material, parent, location, sharp_angle):
 
 def triangle_count(obj) -> int:
 	return sum(len(p.vertices) - 2 for p in obj.data.polygons)
+
+
+def transform_mesh(obj, matrix) -> None:
+	"""Moves obj's vertices by matrix (in its own space) and keeps the object
+	where it is: shape a part with a rotation about a joint, then bake it in."""
+	obj.data.transform(matrix)
+	obj.data.update()
+
+
+def bake_transform(obj) -> None:
+	"""Applies obj's location/rotation to its vertices (object ends at identity)."""
+	from mathutils import Matrix
+	obj.data.transform(obj.matrix_basis)
+	obj.matrix_basis = Matrix.Identity(4)
+
+
+def rotation_about(pivot, axis: str, degrees: float):
+	"""A matrix rotating about pivot (x, y, z) around the X, Y or Z axis."""
+	from mathutils import Matrix, Vector
+	p = Vector(pivot)
+	return Matrix.Translation(p) @ Matrix.Rotation(math.radians(degrees), 4, axis) @ Matrix.Translation(-p)
+
+
+def armature(name: str, bones):
+	"""An armature from [(bone, head, tail, parent or None)] (world positions)."""
+	data = bpy.data.armatures.new(name)
+	obj = bpy.data.objects.new(name, data)
+	bpy.context.scene.collection.objects.link(obj)
+	bpy.context.view_layer.objects.active = obj
+	bpy.ops.object.mode_set(mode="EDIT")
+	for bone, head, tail, parent in bones:
+		eb = data.edit_bones.new(bone)
+		eb.head = head
+		eb.tail = tail
+		if parent:
+			eb.parent = data.edit_bones[parent]
+	bpy.ops.object.mode_set(mode="OBJECT")
+	return obj
+
+
+def weigh(obj, weights) -> None:
+	"""Vertex groups from weights(world position) -> {bone: weight}, normalised.
+	Weigh parts before joining them; bind the joined mesh with bind()."""
+	groups = {}
+	for v in obj.data.vertices:
+		w = weights(obj.matrix_world @ v.co)
+		total = sum(w.values())
+		for bone, value in w.items():
+			if value <= 0.0:
+				continue
+			if bone not in groups:
+				groups[bone] = obj.vertex_groups.get(bone) or obj.vertex_groups.new(name=bone)
+			groups[bone].add([v.index], value / total, "REPLACE")
+
+
+def bind(obj, rig) -> None:
+	"""Skins obj (already weighed) to rig."""
+	obj.parent = rig
+	obj.modifiers.new("Armature", "ARMATURE").object = rig
+
+
+def join(name: str, objects):
+	"""Merges objects (meshes) into one called name."""
+	bpy.ops.object.select_all(action="DESELECT")
+	for obj in objects:
+		obj.select_set(True)
+	bpy.context.view_layer.objects.active = objects[0]
+	bpy.ops.object.join()
+	merged = bpy.context.view_layer.objects.active
+	merged.name = name
+	merged.data.name = name
+	return merged
+
+
+def bone_socket(name: str, rig, bone: str, location):
+	"""A SOCKET_ marker that follows bone (world rest position)."""
+	from mathutils import Matrix
+	obj = empty("SOCKET_" + name)
+	obj.parent = rig
+	obj.parent_type = "BONE"
+	obj.parent_bone = bone
+	obj.matrix_world = Matrix.Translation(location)
+	return obj
+
+
+def smoothstep(edge0: float, edge1: float, x: float) -> float:
+	t = min(max((x - edge0) / (edge1 - edge0), 0.0), 1.0)
+	return t * t * (3.0 - 2.0 * t)

@@ -105,9 +105,8 @@ func _look_at(player: Player) -> void:
 	var presenter := player.get_node_or_null("ThirdPersonItems") as ThirdPersonItems
 	if presenter == null:
 		return
-	var right_hand := player.get_node("VisualRoot/RightArm/Elbow/Hand")
-	var left_hand := player.get_node("VisualRoot/LeftArm/Elbow/Hand")
-	for model in right_hand.get_children() + left_hand.get_children():
+	var animator := player.get_node("VisualRoot") as PlayerAnimator
+	for model in animator.right_hand.get_children() + animator.left_hand.get_children():
 		if not (model as Node3D).visible:
 			continue
 		if model is CigaretteModel:
@@ -120,12 +119,11 @@ func _look_at(player: Player) -> void:
 				_mark(seen, id, "open_can")
 		elif model is LighterModel and (model.get_node("Flame") as Node3D).visible:
 			_mark(seen, id, "lighter_flame")
-	var animator := player.get_node("VisualRoot") as PlayerAnimator
 	if animator.upper_body == PlayerAnimator.UpperBody.TO_MOUTH:
 		_mark(seen, id, "hand_to_mouth")
 	if animator.upper_body == PlayerAnimator.UpperBody.LIGHTING:
 		_mark(seen, id, "lighting_pose")
-	var mouth := player.get_node("VisualRoot/Head/Mouth") as Node3D
+	var mouth := animator.mouth
 	for node in _main.get_world().get_children():
 		if node is ExhaleSmoke and (node as Node3D).global_position.distance_to(mouth.global_position) < 0.5:
 			_mark(seen, id, "exhale")

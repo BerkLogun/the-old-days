@@ -24,8 +24,11 @@ port forwarding, CGNAT and the Tailscale / ZeroTier route.
   pitch and grounded state 20 times a second (`PlayerSync`, a MultiplayerSynchronizer).
   Everyone else draws them 100 ms in the past, blending between updates, so remote
   players move smoothly; the host relays clients to each other.
-- Placeholder character with arms and legs; walk / run / jump animation and head tilt,
-  driven by actual movement (`PlayerAnimator`). Shirt colour differs per player.
+- Character from Blender (`Character_Player_Base`): a young man in a T-shirt and jeans,
+  skinned to a humanoid Skeleton3D. `PlayerAnimator` poses the bones in code from actual
+  movement: walk / run cycles with knee bend, jump, head and neck follow the look pitch,
+  arms reach with two-bone IK. Shirt colour differs per player. Your own first-person
+  hands are Blender models too (`Character_ArmFP_01`, mirrored for the left).
 - Local camera has a small walking bob (`view_bob_amount` on the Player, 0 disables).
 - Greybox world: street, sidewalks, three apartment blocks, kiosk, benches, low wall,
   ramp + platform + steps, boundary walls, 4 spawn points.
@@ -66,8 +69,9 @@ port forwarding, CGNAT and the Tailscale / ZeroTier route.
 - Others see it in third person: arms with elbows reach the hand to the mouth (two-bone
   solve), the left hand brings the lighter under the cigarette tip, smoke comes from the
   mouth, the can tips to the lips. Items are drawn 1.4x life size so they read at 240p.
-- Art from Blender: the cigarette, lighter and beer can are Blender models (`.blend` →
-  `.glb`), textured with small pixel textures and drawn with the game's retro materials.
+- Art from Blender: the character, first-person arms, cigarette, lighter and beer can
+  are Blender models (`.blend` → `.glb`), textured with small pixel textures and drawn
+  with the game's retro materials (docs/ASSET_PIPELINE.md).
   `tools/export_assets.sh` validates and exports them; the rules (scale, names, `SOCKET_`
   markers, `M_` materials, triangle budgets) are in [docs/ASSET_PIPELINE.md](docs/ASSET_PIPELINE.md).
 
@@ -106,8 +110,14 @@ tests/run_social_test.sh
 tests/run_lan_test.sh
 
 # Screenshots of the item animations, first and third person (opens a window)
-/Applications/Godot.app/Contents/MacOS/Godot --path . res://tests/item_shots.tscn -- --out=/tmp/shots
+/Applications/Godot.app/Contents/MacOS/Godot --always-on-top --path . res://tests/item_shots.tscn -- --out=/tmp/shots
+
+# Screenshots of the character's poses: walk and run cycles, jump, holding, hand to mouth
+/Applications/Godot.app/Contents/MacOS/Godot --always-on-top --resolution 480x540 --path . res://tests/pose_shots.tscn -- --out=/tmp/poses
 ```
+
+The screenshot scenes need their window visible: macOS stops drawing a covered window
+and the capture then waits forever, hence `--always-on-top`.
 
 Command-line options (after `--`): `--host`, `--join=ADDRESS`, `--port=PORT` (default 7777),
 `--name=NAME`, `--quit-after-seconds=N`.
@@ -170,7 +180,7 @@ does, e.g. "Pick up the beer"), `interaction_check(player)` ("" or why not) and
 | `game/` | The game, one folder per feature; each scene sits next to its script |
 | `game/core/` | App root (`main.tscn`): low-res 3D viewport + UI layer, menu/world switching; `RenderProfile` (how the game looks on screen) |
 | `game/network/` | `Network` autoload (sessions, roster), `PlayerSpawner`, `PlayerSync` |
-| `game/player/` | Player (CharacterBody3D): body, first-person hands, items, sync; `PlayerAnimator` |
+| `game/player/` | Player (CharacterBody3D): character model, first-person hands, items, sync; `PlayerAnimator` (poses the skeleton) |
 | `game/items/` | `ItemDefinition` (an item's rules, one `.tres` each) + `ItemCatalog`; `ItemHolder` (host-validated carried items and actions); `ItemModel` (base of item scenes); `FirstPersonItems` / `ThirdPersonItems` (from `HeldItemPresenter`); `DroppedItem` + spawner |
 | `game/items/<item>/` | One folder per item: definition (`.tres` + script), model scene + script; cigarette (and breathed-out smoke), beer, lighter |
 | `game/interaction/` | `Interactable` (area on a world object), `InteractionService` (in the World: host-side checks), `Interactor` (local: aiming, prompt, `E`); `InteractionController` (local item keys, HUD hints) |
@@ -183,7 +193,7 @@ does, e.g. "Pick up the beer"), `interaction_check(player)` ("" or why not) and
 | `assets/import/` | `model_post_import.gd`: maps materials and markers on every model import |
 | `tools/` | `export_assets.sh` (Blender → game), placeholder texture generator, `export_release.sh` |
 | `docs/` | `PLAYING.md`: the guide for players (shipped with the build); `ASSET_PIPELINE.md`: making models |
-| `tests/` | Single-process tests, multi-instance network / sync / social tests, screenshot harness |
+| `tests/` | Single-process tests, multi-instance network / sync / social tests, screenshot scenes (items, character poses) |
 
 `GreyboxBlock` (`game/world/greybox_block.gd`) is a tool script: set `size` and `material`
 in the inspector and it builds the mesh and collision, also in the editor.

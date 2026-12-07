@@ -59,10 +59,22 @@ will be dealt with, or why it is accepted.
 - **Saving a `.blend` always changes its bytes.** Rerunning an asset script
   gives a new `.blend` even when nothing changed (exports and textures come
   out byte-identical). Don't commit a `.blend` whose asset didn't change.
+- **Everyone has the same body.** One character model; players differ only by
+  shirt colour. More bodies, hair and clothes need a second model that keeps
+  the same skeleton and sockets (docs/ASSET_PIPELINE.md); none is planned for
+  v0.2.
+- **Limbs are posed in code, not animated.** No foot placement on slopes or
+  steps (feet can sink into the ramp or hover over a step edge), no
+  turn-in-place steps, and a limb that swings far can twist a little around
+  itself, as each bone takes the shortest turn to its direction. Accepted for
+  v0.2; hand-made clips or foot IK would replace parts of `PlayerAnimator`
+  later, with the same bone names.
+- **The screenshot scenes hang on macOS if their window is covered.** macOS
+  stops drawing a hidden window, so the frame they wait for never comes. Run
+  them with `--always-on-top` (the README does).
 - From the v0.1 report: first-person hands can poke into walls, no sound, no
-  sensitivity setting. Hands and bodies are still boxes until the character
-  (B6); the props are Blender art since B5. B8 adds the sensitivity setting and
-  prepares for sound.
+  sensitivity setting. Hands and bodies are Blender models since B6, props
+  since B5. B8 adds the sensitivity setting and prepares for sound.
 
 ## Changed on purpose
 
@@ -76,6 +88,15 @@ will be dealt with, or why it is accepted.
   rim is 6 mm lower (real 330 ml can), it is turned a little in your own hand so
   the label faces you, and the lit ember brightens on a drag by colour (it is
   unshaded, so the old emission change was invisible).
+
+- **The character (B6).** The box body is now a skinned Blender model with a
+  skeleton, posed by the same code ideas as before (leg swing, arm IK, look
+  pitch). On purpose: shoulders sit at a real width (0.18 m from the middle,
+  the boxes had 0.3 m), so the hand targets for holding and hand-to-mouth
+  moved with them; the body dips with the stride instead of bobbing up
+  (feet stayed planted only this way); running has a longer stride with the
+  knees bent behind; and the look pitch others see is shared between neck and
+  head instead of turning one head box. The synced pitch itself is unchanged.
 
 ## Fixed
 

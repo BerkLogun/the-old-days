@@ -47,7 +47,7 @@ the held items (see the README).
 
 ### Scripted assets
 
-The three props are built by Python scripts next to their `.blend`
+The props and the character are built by Python scripts next to their `.blend`
 (`Prop_Cigarette_01.py` …), using the helpers in `olddays_kit.py`: UV-mapped lofts
 (cylinders, rounded boxes), plates, boxes, sockets, and textures painted with numpy
 (including a 5x7 pixel font). Running one rebuilds both the `.blend` and its texture:
@@ -81,8 +81,10 @@ name (`Body/Ember`, `Tab`, `Flame`), so renaming one is a code change.
 
 **Markers.** ✓ An empty named `SOCKET_Name` becomes a `Marker3D` called `Name` in Godot.
 Code reads positions from markers (`ItemModel.marker()`), never from copied numbers.
-Today: `Tip` (cigarette), `FlameTip` (lighter), `Grip` and `Top` (can). Planned:
-`HandR`, `Mouth` on the character.
+Today: `Tip` (cigarette), `FlameTip` (lighter), `Grip` and `Top` (can), `HandR`,
+`HandL` and `Mouth` (character). A socket parented to a bone follows that bone: Godot
+imports it as a `BoneAttachment3D` (named after the empty's parent bone, e.g. `hand_R`)
+holding the `Marker3D`.
 
 **Materials.** ✓ Every material is named `M_Name` and ✓ has a game material at
 `assets/materials/M_Name.tres`. On import, `model_post_import.gd` swaps each Blender
@@ -98,16 +100,23 @@ Godot imports them lossless with no mipmaps; `project.godot` sets
 when it sees them in 3D (`test_assets` checks it). Filtering is nearest, set in the shader.
 
 **Budgets** (✓ triangles per file): props 400, furniture 1000, environment modules 1500,
-vehicles 2500, characters 3000. The props today: cigarette 82, lighter 246, can 344.
+vehicles 2500, characters 3000. Today: cigarette 82, lighter 246, can 344, character
+1782, first-person arm 204.
 
 **Collision.** Simple proxy meshes with Godot's `-col` / `-colonly` name suffix, never the
 render mesh. (No asset needs one yet: held items have none, dropped ones use a sphere.)
 
-**Skeleton** (from B6). One humanoid rig with fixed bone names (`hips, spine, chest,
-neck, head, upperarm.L …`); clips named `Idle`, `Walk`, `Run`, `Jump`.
+**Skeleton.** ✓ Only characters have an armature, and ✓ it has exactly the humanoid
+bones: `hips, spine, chest, neck, head` and, per side, `upperarm, forearm, hand, thigh,
+shin, foot` with `.L` / `.R`. The code finds bones by these names. Bones point along the
+limb (head at the joint, tail toward the next one); `hips` is the root. ✓ Every vertex
+of a skinned mesh has a weight. No animation clips are exported: `PlayerAnimator` poses
+the bones in code from movement (walk, run, jump, look, reaching), so the rig is the
+contract, not a clip list.
 
-**Export** (`export_all.py`): glTF binary, +Y up, modifiers applied, no cameras or lights,
-no textures embedded (the game has its own), no tangents.
+**Export** (`export_all.py`): glTF binary, +Y up, modifiers applied, skins on,
+animations off, no cameras or lights, no textures embedded (the game has its own), no
+tangents.
 
 ## In Godot
 
@@ -138,8 +147,38 @@ scene loads, and the tests fail).
 3. `tools/export_assets.sh assets/source/blender/props/Prop_Name_01.blend`
 4. In Godot, right-click the `.glb` > New Inherited Scene, add the script and effects,
    and save it next to the script in `game/`.
-5. Run the tests; `test_assets` checks item models (Blender-built, materials, budget,
-   texture import).
+5. Run the tests; `test_assets` checks item and character models (Blender-built,
+   materials, budget, texture import, skeleton and markers).
+
+## Characters
+
+`Character_Player_Base` is everyone's body; only the shirt colour changes per player
+(the shirt has its own material, `M_CharacterShirt`, which `player.gd` tints). Rules on
+top of the ones above:
+
+- **Facing.** Characters face Blender +Y, the game's forward (Godot -Z), so the model
+  needs no turning in Godot; their right side is +X. (Props face -Y because their front
+  is the side shown to the camera when held.)
+- **Rest pose.** Standing, arms hanging slightly out (6°), feet under the hips. The
+  animator measures the limbs from the rest pose (arm lengths, leg length, which way
+  each bone points), so proportions can change without code changes.
+- **Skinning in a script.** `olddays_kit.py` has `armature()` (bones from head/tail
+  points), `weigh()` (weights from a function of the vertex position, e.g. a smooth
+  blend across the elbow) and `bind()`; parts are built separately, weighed, then
+  `join()`ed into one `Body` mesh (one draw call, two materials).
+- **Sockets on bones.** `bone_socket()` puts `SOCKET_HandR` / `SOCKET_HandL` at the grip
+  in each hand and `SOCKET_Mouth` at the lips. Held items and the smoke attach to them.
+- **First-person arms.** `Character_ArmFP_01` is one right fist and forearm (origin at
+  the palm, fingers toward +Y). The left hand uses the same model with x scale -1.
+- **Texture.** `T_Character` (256²) holds the face (a 128x64 band wrapped round the
+  head), hair, hands, shoes, jeans and a grey shirt (grey so the tint shows).
+
+![The character in Blender](screenshots/assets/character_blender.png)
+
+In the game, `tests/pose_shots.tscn` saves the poses (walk and run cycles, jump,
+holding, hand to mouth):
+
+![Poses in the game](screenshots/assets/character_poses.png)
 
 ## Current assets
 
@@ -148,6 +187,8 @@ scene loads, and the tests fail).
 | `Prop_Cigarette_01` | 82 | `T_Cigarette` 64² | `Body/Paper` (scaled as it burns), `Body/Ember` (shown when lit, own copy of `M_CigaretteEmber`) | `Tip` |
 | `Prop_Lighter_01` | 246 | `T_Lighter` 64² | `Flame` (shown and flickered while lit) | `FlameTip` |
 | `Prop_BeerCan_01` | 344 | `T_BeerCan` 128² | `Tab` (turned to open), `Opening` (shown once open) | `Grip`, `Top` |
+| `Character_Player_Base` | 1782 | `T_Character` 256² | `Skeleton3D` (humanoid bones), `Body` (shirt surface tinted per player) | `HandR`, `HandL`, `Mouth` |
+| `Character_ArmFP_01` | 204 | `T_Character` 256² | the whole model (first-person hands) | – |
 
 "Harbor Lager" is a made-up brand.
 
