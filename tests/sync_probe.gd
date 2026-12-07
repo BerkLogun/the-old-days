@@ -34,7 +34,9 @@ func _process(delta: float) -> void:
 	var players := _players()
 	if players == null:
 		return
-	if not _started and players.get_child_count() >= int(_options.get("probe-players", "2")):
+	# Our own player can be replicated after the others; wait for it too.
+	if not _started and players.get_child_count() >= int(_options.get("probe-players", "2")) \
+			and _local_player() != null:
 		_started = true
 		_run_script()
 	if _started:

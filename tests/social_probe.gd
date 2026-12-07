@@ -69,7 +69,9 @@ func _process(delta: float) -> void:
 			_watch(player)
 		if player is Player and not player.is_local():
 			_look_at(player)
-	if not _started and players.get_child_count() >= int(_options.get("probe-players", "1")):
+	# Our own player can be replicated after the others; wait for it too.
+	if not _started and players.get_child_count() >= int(_options.get("probe-players", "1")) \
+			and players.has_node(str(multiplayer.get_unique_id())):
 		_started = true
 		_start_ms = Time.get_ticks_msec()
 		_run_script()

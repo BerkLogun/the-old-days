@@ -62,7 +62,7 @@ for i in $(seq 1 40); do
 	sleep 0.5
 done
 sleep $((10 - ${NOTICED:-10} > 0 ? 10 - ${NOTICED:-10} : 0))
-start Dana --join="$LAN" --probe-wander --probe-report=7 --quit-after-seconds=14
+start Dana --join="$LAN" --probe-wander --probe-report=7 --quit-after-seconds=20
 for pid in "${PIDS[@]}"; do wait "$pid" 2>/dev/null; done
 
 HOST_ID=1; ALICE_ID=$(id_of Alice); CEM_ID=$(id_of Cem); DANA_ID=$(id_of Dana)
