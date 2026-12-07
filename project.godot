@@ -28,6 +28,16 @@ window/size/viewport_height=720
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
+[importer_defaults]
+
+scene={
+"import_script/path": "res://assets/import/model_post_import.gd",
+"meshes/ensure_tangents": false
+}
+texture={
+"detect_3d/compress_to": 0
+}
+
 [input]
 
 move_forward={

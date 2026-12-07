@@ -1,7 +1,8 @@
 class_name LighterModel
 extends ItemModel
-## Low-poly lighter with a flickering flame and a small warm light. Held in
-## the left hand while lighting something; never in the hand on its own.
+## Disposable lighter (model: assets/models/props/Prop_Lighter_01.glb, from
+## Blender) with a flickering flame and a small warm light. Held in the left
+## hand while lighting something; never in the hand on its own.
 ## Markers: "FlameTip" (the hot part of the flame, where things are lit).
 
 ## First person: in the left hand.

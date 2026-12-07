@@ -66,6 +66,10 @@ port forwarding, CGNAT and the Tailscale / ZeroTier route.
 - Others see it in third person: arms with elbows reach the hand to the mouth (two-bone
   solve), the left hand brings the lighter under the cigarette tip, smoke comes from the
   mouth, the can tips to the lips. Items are drawn 1.4x life size so they read at 240p.
+- Art from Blender: the cigarette, lighter and beer can are Blender models (`.blend` →
+  `.glb`), textured with small pixel textures and drawn with the game's retro materials.
+  `tools/export_assets.sh` validates and exports them; the rules (scale, names, `SOCKET_`
+  markers, `M_` materials, triangle budgets) are in [docs/ASSET_PIPELINE.md](docs/ASSET_PIPELINE.md).
 
 ## Running
 
@@ -82,7 +86,7 @@ port forwarding, CGNAT and the Tailscale / ZeroTier route.
 
 # Single-process tests (menu, hosting, player controller); exit code 0 = pass
 /Applications/Godot.app/Contents/MacOS/Godot --headless --path . res://tests/test_local.tscn
-# One module only (menu, sync, animator, controller, items, interaction, rendering; files in tests/local/)
+# One module only (menu, sync, animator, controller, items, interaction, rendering, assets; files in tests/local/)
 /Applications/Godot.app/Contents/MacOS/Godot --headless --path . res://tests/test_local.tscn -- --only=items
 
 # Multi-instance connection test (5 real processes, about a minute)
@@ -173,9 +177,12 @@ does, e.g. "Pick up the beer"), `interaction_check(player)` ("" or why not) and
 | `game/world/` | Greybox test world, `GreyboxBlock` |
 | `game/ui/` | Host / Join menu (UI only, emits signals), in-game HUD |
 | `shaders/` | `retro_world` (level surfaces), `retro_model` (UV-mapped models), `retro.gdshaderinc` (shared: vertex snap), `retro_screen` (dither / colour depth) |
-| `assets/` | Placeholder textures and materials |
-| `tools/` | Placeholder texture generator, `export_release.sh` |
-| `docs/` | `PLAYING.md`: the guide for players (shipped with the build) |
+| `assets/source/` | Blender sources (`blender/<category>/`) and pipeline scripts; ignored by Godot |
+| `assets/models/` | Exported `.glb` models |
+| `assets/materials/`, `assets/textures/` | Game materials (`M_*.tres` matched to Blender materials by name) and textures; also the placeholder world textures |
+| `assets/import/` | `model_post_import.gd`: maps materials and markers on every model import |
+| `tools/` | `export_assets.sh` (Blender → game), placeholder texture generator, `export_release.sh` |
+| `docs/` | `PLAYING.md`: the guide for players (shipped with the build); `ASSET_PIPELINE.md`: making models |
 | `tests/` | Single-process tests, multi-instance network / sync / social tests, screenshot harness |
 
 `GreyboxBlock` (`game/world/greybox_block.gd`) is a tool script: set `size` and `material`

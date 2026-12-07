@@ -1,47 +1,8 @@
-[gd_scene load_steps=13 format=3]
+[gd_scene load_steps=7 format=3]
 
-[ext_resource type="Script" path="res://game/items/cigarette/cigarette_model.gd" id="1_script"]
+[ext_resource type="PackedScene" path="res://assets/models/props/Prop_Cigarette_01.glb" id="1_model"]
+[ext_resource type="Script" path="res://game/items/cigarette/cigarette_model.gd" id="2_script"]
 [ext_resource type="Material" path="res://assets/materials/smoke.tres" id="9_smoke"]
-[ext_resource type="Shader" path="res://shaders/retro_model.gdshader" id="retro_model"]
-
-[sub_resource type="ShaderMaterial" id="Mat_paper"]
-shader = ExtResource("retro_model")
-shader_parameter/albedo_color = Color(0.93, 0.92, 0.88, 1)
-
-[sub_resource type="ShaderMaterial" id="Mat_filter"]
-shader = ExtResource("retro_model")
-shader_parameter/albedo_color = Color(0.82, 0.6, 0.36, 1)
-
-[sub_resource type="StandardMaterial3D" id="Mat_ember"]
-resource_local_to_scene = true
-shading_mode = 0
-albedo_color = Color(0.9, 0.35, 0.1, 1)
-emission_enabled = true
-emission = Color(1, 0.45, 0.1, 1)
-emission_energy_multiplier = 1.0
-
-[sub_resource type="CylinderMesh" id="Mesh_paper"]
-material = SubResource("Mat_paper")
-top_radius = 0.0045
-bottom_radius = 0.0045
-height = 0.062
-radial_segments = 6
-rings = 1
-
-[sub_resource type="CylinderMesh" id="Mesh_filter"]
-material = SubResource("Mat_filter")
-top_radius = 0.0047
-bottom_radius = 0.0047
-height = 0.022
-radial_segments = 6
-rings = 1
-
-[sub_resource type="CylinderMesh" id="Mesh_ember"]
-top_radius = 0.004
-bottom_radius = 0.0046
-height = 0.005
-radial_segments = 6
-rings = 1
 
 [sub_resource type="QuadMesh" id="Mesh_puff"]
 material = ExtResource("9_smoke")
@@ -55,27 +16,11 @@ point_count = 2
 offsets = PackedFloat32Array(0, 0.15, 1)
 colors = PackedColorArray(0.9, 0.9, 0.9, 0, 0.88, 0.88, 0.9, 0.45, 0.85, 0.85, 0.88, 0)
 
-[node name="Cigarette" type="Node3D"]
-script = ExtResource("1_script")
-
-[node name="Body" type="Node3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 0, 0)
-
-[node name="Filter" type="MeshInstance3D" parent="Body"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.011, 0)
-mesh = SubResource("Mesh_filter")
-
-[node name="Paper" type="MeshInstance3D" parent="Body"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.053, 0)
-mesh = SubResource("Mesh_paper")
-
-[node name="Ember" type="MeshInstance3D" parent="Body"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.086, 0)
-mesh = SubResource("Mesh_ember")
-surface_material_override/0 = SubResource("Mat_ember")
+[node name="Cigarette" instance=ExtResource("1_model")]
+script = ExtResource("2_script")
 
 [node name="TipSmoke" type="CPUParticles3D" parent="Body/Ember"]
-transform = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, 0, 0.002, 0)
+transform = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, 0, 0.004, 0)
 emitting = false
 amount = 14
 local_coords = false
@@ -92,5 +37,3 @@ scale_amount_min = 0.35
 scale_amount_max = 0.6
 scale_amount_curve = SubResource("Curve_grow")
 color_ramp = SubResource("Gradient_fade")
-
-[node name="Tip" type="Marker3D" parent="Body/Ember"]

@@ -1,0 +1,94 @@
+"""Checks the open .blend against the asset rules (docs/ASSET_PIPELINE.md).
+
+	blender -b assets/source/blender/props/Prop_Cigarette_01.blend --python-exit-code 1 \
+		--python assets/source/scripts/validate.py
+
+export_all.py runs the same checks before every export and refuses to export a file
+that breaks them.
+"""
+
+import os
+import re
+import sys
+
+import bpy
+
+sys.path.append(os.path.dirname(__file__))
+import olddays_kit as kit  # noqa: E402
+
+# Folder under assets/source/blender/ -> (file name prefix, triangle budget).
+CATEGORIES = {
+	"props": ("Prop_", 400),
+	"furniture": ("Furniture_", 1000),
+	"environment": ("Env_", 1500),
+	"vehicles": ("Vehicle_", 2500),
+	"characters": ("Character_", 3000),
+}
+MAX_TEXTURE = 256
+NAME = re.compile(r"^[A-Z][A-Za-z0-9]*$")
+FILE_NAME = re.compile(r"^[A-Z][A-Za-z]*_[A-Z][A-Za-z0-9]*(_[A-Za-z0-9]+)*$")
+
+
+def category_of(blend_path: str) -> str:
+	return os.path.basename(os.path.dirname(blend_path))
+
+
+def validate() -> list[str]:
+	path = bpy.data.filepath
+	errors = []
+	category = category_of(path)
+	stem = os.path.splitext(os.path.basename(path))[0]
+	if category not in CATEGORIES:
+		return ["%s is not in one of %s" % (path, ", ".join(CATEGORIES))]
+	prefix, budget = CATEGORIES[category]
+	if not stem.startswith(prefix) or not FILE_NAME.match(stem):
+		errors.append("File name %s should look like %sName_01" % (stem, prefix))
+
+	triangles = 0
+	for obj in bpy.context.scene.objects:
+		if obj.type == "EMPTY":
+			if not (obj.name.startswith("SOCKET_") and NAME.match(obj.name[7:])) and not NAME.match(obj.name):
+				errors.append("Empty %s: name it SOCKET_Name (a marker) or Name" % obj.name)
+		elif obj.type == "MESH":
+			if not NAME.match(obj.name):
+				errors.append("Mesh %s: name it in PascalCase (no .001 suffixes)" % obj.name)
+			if not obj.data.uv_layers:
+				errors.append("Mesh %s has no UVs" % obj.name)
+			if not obj.material_slots or any(s.material is None for s in obj.material_slots):
+				errors.append("Mesh %s has an empty material slot" % obj.name)
+			triangles += kit.triangle_count(obj)
+		elif obj.type not in ("CAMERA", "LIGHT"):
+			errors.append("%s is a %s; only meshes and empties are exported" % (obj.name, obj.type))
+		if any(abs(s - 1.0) > 1e-4 for s in obj.scale):
+			errors.append("%s has scale %s: apply it (Ctrl+A > Scale)" % (obj.name, tuple(obj.scale)))
+	if triangles > budget:
+		errors.append("%d triangles; the budget for %s is %d" % (triangles, category, budget))
+
+	for mat in bpy.data.materials:
+		if mat.users == 0:
+			continue
+		if not mat.name.startswith("M_") or not NAME.match(mat.name[2:]):
+			errors.append("Material %s: name it M_Name" % mat.name)
+		elif not os.path.exists(kit.project_path("assets", "materials", mat.name + ".tres")):
+			errors.append("Material %s has no assets/materials/%s.tres for the game" % (mat.name, mat.name))
+	for image in bpy.data.images:
+		if image.users == 0 or image.source != "FILE":
+			continue
+		file = os.path.normpath(bpy.path.abspath(image.filepath))
+		if not file.startswith(kit.project_path("assets", "textures") + os.sep):
+			errors.append("Texture %s is not under assets/textures/" % file)
+		elif not os.path.exists(file):
+			errors.append("Texture %s is missing" % file)
+		w, h = image.size
+		if w > MAX_TEXTURE or h > MAX_TEXTURE or w & (w - 1) or h & (h - 1):
+			errors.append("Texture %s is %dx%d; use powers of two up to %d" % (image.name, w, h, MAX_TEXTURE))
+
+	print("%s: %d triangles (budget %d), %d problems" % (stem, triangles, budget, len(errors)))
+	for e in errors:
+		print("  - " + e)
+	return errors
+
+
+if __name__ == "__main__":
+	if validate():
+		sys.exit(1)

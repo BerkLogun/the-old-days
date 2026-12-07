@@ -1,15 +1,17 @@
 class_name CigaretteModel
 extends ItemModel
-## Low-poly cigarette. Points along -Z (filter at the origin, tip forward).
-## Markers: "Tip" (the burning end; follows the ember as it burns down).
+## Cigarette (model: assets/models/props/Prop_Cigarette_01.glb, from Blender).
+## Points along -Z (filter at the origin, tip forward); Body's local +Y runs
+## along it. Markers: "Tip" (the burning end; follows the ember as it burns down).
 ##
 ## Plays lighting (the lighter comes up to the tip, the ember catches) and
 ## drags (hand to mouth, ember glows, smoke breathed out).
 
 const EXHALE_SCENE: PackedScene = preload("res://game/items/cigarette/exhale_smoke.tscn")
 
-## Paper length of a fresh cigarette (metres).
-const PAPER_LENGTH := 0.062
+## Ember brightness between drags (and how much it flickers); 1 while drawn on.
+const EMBER_IDLE := 0.72
+const EMBER_IDLE_FLICKER := 0.1
 ## A dropped, lit cigarette keeps smouldering this long (seconds).
 const SMOULDER_TIME := 8.0
 
@@ -35,10 +37,15 @@ var _waiting_for_flame := false
 @onready var _paper: Node3D = $Body/Paper
 @onready var _ember: MeshInstance3D = $Body/Ember
 @onready var _tip_smoke: CPUParticles3D = $Body/Ember/TipSmoke
-@onready var _ember_material: StandardMaterial3D = _ember.get_surface_override_material(0)
+## Where the paper starts and how long it is unburnt, measured from the model.
+@onready var _paper_base: float = _paper.position.y
+@onready var _paper_length: float = (_paper as MeshInstance3D).get_aabb().end.y
+## Each cigarette glows on its own, so it gets its own copy of the material.
+@onready var _ember_material: StandardMaterial3D = _ember.get_active_material(0).duplicate()
 
 
 func _ready() -> void:
+	_ember.set_surface_override_material(0, _ember_material)
 	set_lit(false)
 
 
@@ -98,8 +105,7 @@ func set_lit(lit: bool) -> void:
 func set_remaining(fraction: float) -> void:
 	var f := clampf(fraction, 0.05, 1.0)
 	_paper.scale.y = f
-	_paper.position.y = 0.022 + PAPER_LENGTH * f * 0.5
-	_ember.position.y = 0.022 + PAPER_LENGTH * f + 0.002
+	_ember.position.y = _paper_base + _paper_length * f
 
 
 ## Makes the ember glow brighter for a moment (someone is taking a drag).
@@ -133,5 +139,6 @@ func _process(delta: float) -> void:
 	if not _lit:
 		return
 	_glow = maxf(_glow - delta, 0.0)
-	var flicker := 0.85 + 0.15 * sin(Time.get_ticks_msec() * 0.013)
-	_ember_material.emission_energy_multiplier = (1.0 + (3.0 if _glow > 0.0 else 0.0)) * flicker
+	var flicker := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.013)
+	var brightness := 1.0 if _glow > 0.0 else EMBER_IDLE + (EMBER_IDLE_FLICKER * flicker)
+	_ember_material.albedo_color = Color(brightness, brightness, brightness)

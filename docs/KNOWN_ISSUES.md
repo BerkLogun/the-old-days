@@ -45,9 +45,24 @@ will be dealt with, or why it is accepted.
   object yet (dropped items are spawned, and the spawner already brings late
   joiners up to date). Build it with the first door, seat or switch, so its
   first user tests it.
+- **Asset scripts overwrite hand edits.** The three props are built by Python
+  scripts next to their `.blend`; running a script again replaces the `.blend`
+  and its texture. Fine while all art is scripted; once someone edits a
+  `.blend` by hand, its script is retired (docs/ASSET_PIPELINE.md).
+- **Nodes added in wrapper scenes hang off Blender part names.** The
+  cigarette's tip smoke sits under `Body/Ember`, the lighter's light under
+  `Flame`. Renaming those parts in Blender detaches them (Godot warns on load;
+  the item tests fail). Part names are part of the contract.
+- **Prop textures have no mipmaps,** like the world textures, so small text
+  (the can's label) shimmers a little at a distance. Matches the PS1 look;
+  revisit with the street kit if it bothers.
+- **Saving a `.blend` always changes its bytes.** Rerunning an asset script
+  gives a new `.blend` even when nothing changed (exports and textures come
+  out byte-identical). Don't commit a `.blend` whose asset didn't change.
 - From the v0.1 report: first-person hands can poke into walls, no sound, no
-  sensitivity setting, art is greybox. The refactor milestones address the
-  sensitivity setting and the art (Blender assets) and prepare for sound.
+  sensitivity setting. Hands and bodies are still boxes until the character
+  (B6); the props are Blender art since B5. B8 adds the sensitivity setting and
+  prepares for sound.
 
 ## Changed on purpose
 
@@ -56,6 +71,11 @@ will be dealt with, or why it is accepted.
   the cigarette tip (it was a few cm off). A dropped lit cigarette shows how
   much was actually left instead of a fixed stub. Everything else matched the
   v0.1 screenshots.
+- **Props from Blender (B5).** The cigarette, lighter and can keep their size
+  and markers, so they sit in the hands as before. Small differences: the can's
+  rim is 6 mm lower (real 330 ml can), it is turned a little in your own hand so
+  the label faces you, and the lit ember brightens on a drag by colour (it is
+  unshaded, so the old emission change was invisible).
 
 ## Fixed
 

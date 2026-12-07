@@ -1,14 +1,16 @@
 class_name BeerCanModel
 extends ItemModel
-## Low-poly beer can, standing upright on its base at the origin.
+## Beer can (model: assets/models/props/Prop_BeerCan_01.glb, from Blender),
+## standing upright on its base at the origin.
 ## Markers: "Grip" (where a hand holds it), "Top" (the lid, put to the lips).
 ##
 ## Plays opening (the other hand flips the tab) and sips (tipped to the mouth).
 
 const SIP_LOWER_AT := 1.7
 
-## First person: in the right hand.
+## First person: in the right hand, turned so the label faces you.
 const FP_IN_HAND := Vector3(-0.03, -0.05, -0.012)
+const FP_YAW_DEGREES := -18.0
 ## First person, drinking: the lid at the mouth, the bottom tipped up and away.
 const FP_TOP_AT_MOUTH := Vector3(0.01, -0.095, -0.085)
 const FP_DRINKING_AXIS := Vector3(0.0, -0.5, 0.87)
@@ -64,7 +66,7 @@ func set_open(open: bool, animate := false) -> void:
 
 
 func fp_in_hand() -> Transform3D:
-	return Transform3D(Basis.IDENTITY, FP_IN_HAND)
+	return Transform3D(Basis(Vector3.UP, deg_to_rad(FP_YAW_DEGREES)), FP_IN_HAND)
 
 
 func fp_hand_pose(pose: StringName) -> Transform3D:
