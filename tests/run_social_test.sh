@@ -16,6 +16,7 @@
 #   - dropped items exist on every machine at the same spot; Late gets them
 #     already lying there (no falling animation replayed)
 set -u
+. "$(dirname "$0")/log_errors.sh"
 
 GODOT="${1:-/Applications/Godot.app/Contents/MacOS/Godot}"
 PROJECT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -111,7 +112,7 @@ done
 
 echo "Errors"
 for name in Host Alice Bob Late; do
-	errors=$(grep -E "SCRIPT ERROR|^ERROR" "$LOGS/$name.log" | sort -u)
+	errors=$(log_errors "$LOGS/$name.log" | sort -u)
 	[ -z "$errors" ]; check $? "$name: no errors${errors:+ ($errors)}"
 done
 

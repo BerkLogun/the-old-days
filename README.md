@@ -72,6 +72,8 @@ port forwarding, CGNAT and the Tailscale / ZeroTier route.
 
 # Single-process tests (menu, hosting, player controller); exit code 0 = pass
 /Applications/Godot.app/Contents/MacOS/Godot --headless --path . res://tests/test_local.tscn
+# One module only (menu, sync, animator, controller, items; files in tests/local/)
+/Applications/Godot.app/Contents/MacOS/Godot --headless --path . res://tests/test_local.tscn -- --only=items
 
 # Multi-instance connection test (5 real processes, about a minute)
 tests/run_multiplayer_test.sh

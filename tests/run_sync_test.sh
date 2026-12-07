@@ -11,6 +11,7 @@
 #   - WALK, RUN and AIR animation states were shown
 #   - final position matches the player's own final position (within 5 cm)
 set -u
+. "$(dirname "$0")/log_errors.sh"
 
 GODOT="${1:-/Applications/Godot.app/Contents/MacOS/Godot}"
 PROJECT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -82,8 +83,9 @@ check_pair Cem Alice "$ALICE_ID"
 
 echo "Errors"
 for name in Host Alice Cem; do
-	if grep -qE 'SCRIPT ERROR|ERROR:|Node not found' "$LOGS/$name.log"; then
-		fail "errors in $name.log"; grep -E 'SCRIPT ERROR|ERROR:|Node not found' "$LOGS/$name.log" | head -5 | sed 's/^/         /'
+	errors=$(log_errors "$LOGS/$name.log")
+	if [ -n "$errors" ]; then
+		fail "errors in $name.log"; echo "$errors" | head -5 | sed 's/^/         /'
 	else
 		ok "no errors in $name.log"
 	fi

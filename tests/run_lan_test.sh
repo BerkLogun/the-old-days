@@ -15,6 +15,7 @@
 # Note: all processes still run on one machine; joining via the LAN address
 # exercises the real network interface path, not a second computer.
 set -u
+. "$(dirname "$0")/log_errors.sh"
 
 GODOT="${1:-/Applications/Godot.app/Contents/MacOS/Godot}"
 PROJECT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -107,7 +108,7 @@ check $? "host upload averaged ${SENT:-?} B/s, download ${RECV:-?} B/s (limit 30
 
 echo "Errors"
 for name in Host Alice Cem Dana; do
-	errors=$(grep -E "SCRIPT ERROR|^ERROR|Node not found" "$LOGS/$name.log" | sort -u)
+	errors=$(log_errors "$LOGS/$name.log" | sort -u)
 	[ -z "$errors" ]; check $? "$name: no errors${errors:+ ($errors)}"
 done
 

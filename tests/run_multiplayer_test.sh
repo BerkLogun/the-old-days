@@ -12,6 +12,7 @@
 #   4. Bob is killed (simulated crash)            -> host notices via timeout, 2 players
 #   5. host quits                                 -> Cem is told "The host closed the game."
 set -u
+. "$(dirname "$0")/log_errors.sh"
 
 GODOT="${1:-/Applications/Godot.app/Contents/MacOS/Godot}"
 PROJECT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -108,7 +109,13 @@ wait_for "Cem is told the host closed the game" Cem 'disconnected: The host clos
 
 echo "Errors"
 for name in Host Alice Cem Dana; do
-	check_absent "no errors in $name.log" "$name" 'SCRIPT ERROR|ERROR:|Node not found'
+	errors=$(log_errors "$LOGS/$name.log")
+	if [ -n "$errors" ]; then
+		echo "  [FAIL] no errors in $name.log"; echo "$errors" | head -5 | sed 's/^/         /'
+		FAILURES=$((FAILURES + 1))
+	else
+		echo "  [ok] no errors in $name.log"
+	fi
 done
 
 echo
