@@ -4,7 +4,8 @@
 #   tests/run_social_test.sh [path-to-godot]
 #
 # Host opens a beer and sips; Alice smokes a whole sequence (take out, light,
-# two drags, flick the butt) then opens, sips and drops a beer; Bob watches
+# two drags, flick the butt) then opens, sips and drops a beer and picks it
+# up again; Bob watches
 # and tries to use and drop Alice's items with forged requests; Late joins
 # after everything was dropped (tests/social_probe.gd).
 # Checks:
@@ -91,7 +92,7 @@ grep -q "^\[Social seen\] player=$HOST_ID open_can$" "$LOGS/Late.log"; check $? 
 
 echo "Final state, same everywhere"
 state_of() { grep "^\[Social state\] player=$2 " "$LOGS/$1.log" | sed -E 's/^\[Social state\] //'; }
-ALICE_STATE="player=$ALICE_ID name=Alice equipped=none carried=lighter"
+ALICE_STATE="player=$ALICE_ID name=Alice equipped=none carried=lighter beer(open=true,sips_left=5)"
 HOST_STATE="player=$HOST_ID name=Host equipped=beer carried=cigarette(drags_left=10,lit=false) lighter beer(open=true,sips_left=5)"
 for observer in Host Alice Bob Late; do
 	[ "$(state_of $observer "$ALICE_ID")" = "$ALICE_STATE" ]; check $? "$observer: Alice $(state_of $observer "$ALICE_ID" | cut -d' ' -f3-)"
@@ -101,14 +102,15 @@ done
 echo "Dropped items"
 drops_of() { grep "^\[Social drop\]" "$LOGS/$1.log" | sed -E 's/ fell=.*//'; }
 HOST_DROPS=$(drops_of Host)
-[ "$(echo "$HOST_DROPS" | grep -c kind=)" -eq 2 ] && echo "$HOST_DROPS" | grep -q "kind=BUTT" \
-	&& echo "$HOST_DROPS" | grep -q "kind=OPEN_CAN"
-check $? "host has Alice's butt and open can on the ground"
+[ "$(echo "$HOST_DROPS" | grep -c kind=)" -eq 1 ] && echo "$HOST_DROPS" | grep -q "kind=BUTT"
+check $? "host has Alice's butt on the ground (she picked her can up again)"
+grep -q "^\[Social\] pick up beer: asked$" "$LOGS/Alice.log"; check $? "Alice asked to pick up her can"
 for observer in Alice Bob Late; do
 	[ "$(drops_of $observer)" = "$HOST_DROPS" ]; check $? "$observer has the same dropped items at the same spots"
 done
-[ "$(grep -c 'fell=true' "$LOGS/Bob.log")" -eq 2 ]; check $? "Bob saw them fall"
-[ "$(grep -c 'fell=false' "$LOGS/Late.log")" -eq 2 ]; check $? "Late got them already on the ground"
+[ "$(grep -c 'fell=true' "$LOGS/Bob.log")" -eq 1 ]; check $? "Bob saw it fall"
+[ "$(grep -c 'fell=false' "$LOGS/Late.log")" -eq 1 ]; check $? "Late got it already on the ground"
+! grep -q "^\[Interaction\] refused" "$LOGS/Host.log"; check $? "host refused no honest interaction"
 
 echo "Errors"
 for name in Host Alice Bob Late; do

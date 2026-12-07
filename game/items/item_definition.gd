@@ -60,6 +60,11 @@ func check_put_away(_state: Dictionary, _swapping: bool) -> String:
 	return ""
 
 
+## "" if it can be picked up off the ground in [param state], otherwise why not.
+func check_pick_up(_state: Dictionary) -> String:
+	return ""
+
+
 ## What USE does right now, as a short verb for the key hints.
 func use_verb(_state: Dictionary) -> String:
 	return ""

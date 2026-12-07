@@ -137,6 +137,34 @@ func check(action: Action, item_id := &"") -> String:
 	return "Unknown action."
 
 
+## "" if [param item_id] in [param state] (e.g. lying on the ground) can be
+## taken into the pockets right now, otherwise why not.
+func check_receive(item_id: StringName, state: Dictionary) -> String:
+	var item := ItemCatalog.find(item_id)
+	if item == null:
+		return "You can't take that."
+	if has_item(item_id):
+		return "You already have one."
+	if is_busy():
+		return "Your hands are busy."
+	return item.check_pick_up(state)
+
+
+## True while an action (lighting, a sip...) is still playing out. Only the
+## host knows; elsewhere it is always false (the host checks anyway).
+func is_busy() -> bool:
+	return Time.get_ticks_msec() < _busy_until_ms
+
+
+## Host only, after [method check_receive]: puts [param item_id] in
+## [param state] in the pockets (not in the hand).
+func receive(item_id: StringName, state: Dictionary) -> void:
+	assert(multiplayer.is_server(), "Only the host changes items.")
+	var next := net_state.duplicate(true)
+	next.carried.append({"item": item_id, "state": state.duplicate(true)})
+	net_state = next
+
+
 ## What USE will do right now, as a short verb for hints ("" if nothing).
 func use_verb() -> String:
 	var held := get_equipped()
@@ -157,7 +185,7 @@ func _handle_request(sender: int, action: int, item_id: StringName) -> void:
 		return
 	if action < 0 or action >= Action.size():
 		return
-	if Time.get_ticks_msec() < _busy_until_ms:
+	if is_busy():
 		return
 	if not check(action, item_id).is_empty():
 		return

@@ -80,11 +80,13 @@ func _ready() -> void:
 		_name_plate.visible = false
 		($CameraPivot/Camera3D/FirstPersonItems as FirstPersonItems).setup(_items)
 		($InteractionController as InteractionController).setup(_items)
+		($Interactor as Interactor).setup(self, _camera)
 		$ThirdPersonItems.queue_free()
 		_update_camera()
 	else:
 		($ThirdPersonItems as ThirdPersonItems).setup(_items)
 		$InteractionController.queue_free()
+		$Interactor.queue_free()
 		_camera.queue_free()
 		set_physics_process(false)
 		set_process_unhandled_input(false)
@@ -104,6 +106,11 @@ func set_owner_peer(peer_id: int) -> void:
 ## What this player carries.
 func get_items() -> ItemHolder:
 	return _items
+
+
+## Where the eyes are, in world space (interactions are measured from here).
+func get_eye_position() -> Vector3:
+	return global_position + Vector3.UP * eye_height
 
 
 ## Roughly where the right hand is, in world space (items are dropped from here).

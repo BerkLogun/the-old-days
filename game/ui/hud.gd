@@ -1,13 +1,14 @@
 class_name Hud
 extends Control
-## In-game overlay: crosshair, what the keys do right now, and short messages
-## ("No lighter."). Shown while the local player exists.
+## In-game overlay: crosshair, what the keys do right now, what E does with
+## the thing under the crosshair, and short messages ("No lighter."). Shown while the local player exists.
 
 const GROUP := "hud"
 const MESSAGE_TIME := 2.0
 
 @onready var _crosshair: Control = $Crosshair
 @onready var _hint: Label = $Hint
+@onready var _prompt: Label = $Prompt
 @onready var _message: Label = $Message
 @onready var _session_info: Label = $SessionInfo
 
@@ -21,6 +22,7 @@ func _enter_tree() -> void:
 func _ready() -> void:
 	visible = false
 	_message.text = ""
+	_prompt.text = ""
 
 
 ## The key hints line.
@@ -30,6 +32,16 @@ func set_hint(text: String) -> void:
 
 func get_hint() -> String:
 	return _hint.text
+
+
+## The line under the crosshair: what E does with what you look at ("" for none).
+func set_prompt(text: String) -> void:
+	if _prompt.text != text:
+		_prompt.text = text
+
+
+func get_prompt() -> String:
+	return _prompt.text
 
 
 ## Shows [param text] briefly above the hints.

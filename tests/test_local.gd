@@ -14,6 +14,7 @@ const MODULES: Array[String] = [
 	"res://tests/local/test_animator.gd",
 	"res://tests/local/test_player_controller.gd",
 	"res://tests/local/test_items.gd",
+	"res://tests/local/test_interaction.gd",
 ]
 ## A script error inside an awaited module stops it without returning, which
 ## would hang a headless run; give up after this long.

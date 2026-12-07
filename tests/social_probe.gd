@@ -2,7 +2,7 @@ extends Node
 ## Test harness for tests/run_social_test.sh (not part of the game).
 ## Runs the real game (Main, with its usual --host/--join flags) and:
 ##   --probe-players=N      starts the script once N players are in the world
-##   --probe-smoke          smokes a cigarette, then drinks and drops a beer
+##   --probe-smoke          smokes a cigarette, drinks and drops a beer, picks it up again
 ##   --probe-drink          opens a beer and takes one sip, keeps holding it
 ##   --probe-smoke-loop     lights a cigarette and keeps taking drags every 3 s
 ##   --probe-wander         walks in a big circle the whole time
@@ -13,8 +13,10 @@ extends Node
 ## player's item state and the dropped items ("[Social state]", "[Social drop]").
 
 const MAIN_SCENE := "res://game/core/main.tscn"
+const PICK_UP := "PICK_UP"
 
-## Steps are [seconds after start, action, item id (for EQUIP)].
+## Steps are [seconds after start, action, item id (for EQUIP)]; the action
+## PICK_UP picks the item with that id up off the ground.
 const SMOKE_SCRIPT := [
 	[1.0, ItemHolder.Action.EQUIP, &"cigarette"],
 	[2.0, ItemHolder.Action.USE],  # light
@@ -25,6 +27,7 @@ const SMOKE_SCRIPT := [
 	[12.5, ItemHolder.Action.USE],  # open
 	[14.0, ItemHolder.Action.USE],  # sip
 	[16.5, ItemHolder.Action.DROP],
+	[18.0, PICK_UP, &"beer"],
 ]
 const SMOKE_LOOP_SCRIPT := [
 	[1.0, ItemHolder.Action.EQUIP, &"cigarette"],
@@ -159,8 +162,28 @@ func _play(steps: Array) -> void:
 		await get_tree().create_timer(step[0] - elapsed).timeout
 		elapsed = step[0]
 		var item_id: StringName = step[2] if step.size() > 2 else &""
+		if step[1] is String and step[1] == PICK_UP:
+			_pick_up(item_id)
+			continue
 		print("[Social] request %s %s" % [ItemHolder.Action.keys()[step[1]], item_id])
 		items.request(step[1], item_id)
+
+
+## Picks up the nearest dropped [param item_id] through the interaction service.
+func _pick_up(item_id: StringName) -> void:
+	var world := _main.get_world()
+	var me := _local_player()
+	var nearest: DroppedItem
+	for drop in world.get_node("DroppedItems").get_children():
+		var item := drop as DroppedItem
+		if item.item_id == item_id and (nearest == null or item.position.distance_to(me.position)
+				< nearest.position.distance_to(me.position)):
+			nearest = item
+	if nearest == null:
+		print("[Social] pick up %s: none on the ground" % item_id)
+		return
+	var reason := world.get_interactions().request(me, nearest.get_node("Interactable") as Interactable)
+	print("[Social] pick up %s: %s" % [item_id, reason if not reason.is_empty() else "asked"])
 
 
 func _local_player() -> Player:

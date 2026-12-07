@@ -201,6 +201,18 @@ func _dropped() -> void:
 	_look(Vector3(4, 0, 15.6), 0.0, -1.0)
 	await _wait(0.5)
 	await _shot("dropped")
+	# Empty pockets, look at the closed can, pick it up with E.
+	_player.get_items().net_state = {"carried": [], "equipped": -1}
+	_look(Vector3(0, 0, 13.6), 0.0, -1.1)
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	await _wait(0.5)
+	var hud := get_tree().get_first_node_in_group(Hud.GROUP) as Hud
+	print("[Input] looking at the can: \"%s\"" % hud.get_prompt())
+	await _shot("pickup_prompt")
+	await _key(KEY_E)
+	print("[Input] E picks it up: %s, hint: \"%s\"" % [_player.get_items().has_item(BEER), hud.get_hint()])
+	await _shot("pickup_done")
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
 func _act(items: ItemHolder, sender: int, action: ItemHolder.Action, item_id: StringName,

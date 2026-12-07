@@ -41,6 +41,11 @@ func check_put_away(state: Dictionary, swapping: bool) -> String:
 	return "Finish your cigarette or flick it away first." if swapping else "Finish it or flick it away first."
 
 
+## A dropped lit cigarette is a butt: it stays where it was flicked.
+func check_pick_up(state: Dictionary) -> String:
+	return "Leave it, it's a butt." if state.lit else ""
+
+
 func use_verb(state: Dictionary) -> String:
 	return "Smoke" if state.lit else "Light it"
 

@@ -9,6 +9,7 @@
 [ext_resource type="Resource" path="res://game/items/lighter/lighter.tres" id="10_lighter"]
 [ext_resource type="Resource" path="res://game/items/beer/beer.tres" id="11_beer"]
 [ext_resource type="Script" path="res://game/interaction/interaction_controller.gd" id="5_interaction"]
+[ext_resource type="Script" path="res://game/interaction/interactor.gd" id="12_interactor"]
 [ext_resource type="Script" path="res://game/items/first_person_items.gd" id="6_first_person"]
 [ext_resource type="Script" path="res://game/items/third_person_items.gd" id="7_third_person"]
 
@@ -250,3 +251,6 @@ mouth = NodePath("../VisualRoot/Head/Mouth")
 
 [node name="InteractionController" type="Node" parent="."]
 script = ExtResource("5_interaction")
+
+[node name="Interactor" type="Node" parent="."]
+script = ExtResource("12_interactor")

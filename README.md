@@ -46,8 +46,15 @@ port forwarding, CGNAT and the Tailscale / ZeroTier route.
     (closed, open, or empty on its side). Dropped items stay on the ground for everyone,
     also for players who join later (at most 48; the oldest goes first).
   - A lit cigarette can't be put away: smoke it or flick it away with `G`.
-  - The HUD shows what the keys do right now and why something can't be done
-    ("No lighter.", "It's empty.").
+  - `E` picks up what you look at (within 2 m): a dropped cigarette or can goes back in
+    your pockets, with what was left in it. You carry one of each; a flicked butt stays
+    where it is.
+  - The HUD shows what the keys do right now, what `E` would do with what you look at,
+    and why something can't be done ("No lighter.", "It's empty.").
+- Interacting with the world: anything with an `Interactable` area can be used with `E`.
+  The host checks it: the request comes from your own connection, the thing still
+  exists, you are within reach (with some slack, as the host sees you 0.1 s late) and
+  it is allowed right now. Picking up dropped items is the first such thing.
 - Item networking: the host owns everyone's item state (`ItemHolder`). Your click is
   a request to the host, which checks it came from the item's owner and is allowed
   right now, then changes the state (replicated to all, also to late joiners) and
@@ -72,7 +79,7 @@ port forwarding, CGNAT and the Tailscale / ZeroTier route.
 
 # Single-process tests (menu, hosting, player controller); exit code 0 = pass
 /Applications/Godot.app/Contents/MacOS/Godot --headless --path . res://tests/test_local.tscn
-# One module only (menu, sync, animator, controller, items; files in tests/local/)
+# One module only (menu, sync, animator, controller, items, interaction; files in tests/local/)
 /Applications/Godot.app/Contents/MacOS/Godot --headless --path . res://tests/test_local.tscn -- --only=items
 
 # Multi-instance connection test (5 real processes, about a minute)
@@ -84,7 +91,7 @@ tests/run_all.sh
 # Movement / animation sync test (3 real processes, about 40 s)
 tests/run_sync_test.sh
 
-# Smoking / drinking / dropping test (4 real processes incl. a late joiner, about 40 s)
+# Smoking / drinking / dropping / picking up (4 real processes incl. a late joiner, about 40 s)
 tests/run_social_test.sh
 
 # 4 players over this machine's LAN address: everyone walking and smoking/drinking,
@@ -143,6 +150,12 @@ an `ItemDefinition` `.tres` (subclass it for items with rules or state, like
 it, an entry in `starting_items` on the Player scene's `Items` node. Number keys
 `item_slot_1`... map to `slot`.
 
+Making something usable: give the object a child `Interactable` (an `Area3D` with a
+collision shape) and three methods on the object: `interaction_prompt(player)` (what `E`
+does, e.g. "Pick up the beer"), `interaction_check(player)` ("" or why not) and
+`interact(player)` (host only; change host-owned, replicated state there). See
+`game/items/dropped_item.gd`.
+
 ## Layout
 
 | Path | Contents |
@@ -153,7 +166,7 @@ it, an entry in `starting_items` on the Player scene's `Items` node. Number keys
 | `game/player/` | Player (CharacterBody3D): body, first-person hands, items, sync; `PlayerAnimator` |
 | `game/items/` | `ItemDefinition` (an item's rules, one `.tres` each) + `ItemCatalog`; `ItemHolder` (host-validated carried items and actions); `ItemModel` (base of item scenes); `FirstPersonItems` / `ThirdPersonItems` (from `HeldItemPresenter`); `DroppedItem` + spawner |
 | `game/items/<item>/` | One folder per item: definition (`.tres` + script), model scene + script; cigarette (and breathed-out smoke), beer, lighter |
-| `game/interaction/` | `InteractionController` (local input, HUD hints) |
+| `game/interaction/` | `Interactable` (area on a world object), `InteractionService` (in the World: host-side checks), `Interactor` (local: aiming, prompt, `E`); `InteractionController` (local item keys, HUD hints) |
 | `game/world/` | Greybox test world, `GreyboxBlock` |
 | `game/ui/` | Host / Join menu (UI only, emits signals), in-game HUD |
 | `shaders/` | `retro_world` (surfaces), `retro_screen` (dither / colour depth) |

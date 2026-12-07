@@ -5,21 +5,49 @@ will be dealt with, or why it is accepted.
 
 ## Open
 
-- **Host sends to a departing peer (engine log noise).** When a client leaves,
-  the host can send it one last message after ENet has reset the connection:
-  `ERROR: Unable to send packet on channel N, max channels: 0`. Nothing is
-  lost. The tests tolerate exactly this message (`tests/log_errors.sh`).
-  Likely cause: `Network` ends the connection with a hard `close()` instead of
-  a graceful ENet disconnect. Fix in the networking milestone, then remove the
-  tolerance.
+- **One engine path can still log "Unable to send packet" (not seen since
+  B3).** If two players' disconnects reach the host in the same network
+  update, Godot itself (its server relay, telling the others that a player
+  left) may send to the second leaver before it has processed that leave. The
+  game can't defer that; it is harmless. Not seen in 15 runs of the network
+  tests after the fix below; the tests no longer tolerate it, so it would
+  show up as a test failure.
+- **A crashed player is sometimes dropped late (~15 s instead of ~8 s).**
+  Seen once in about 15 LAN test runs (its limit is 12 s, so that run fails).
+  ENet checks for a timeout only when an unacknowledged packet is due to be
+  resent, and the wait between resends doubles up to 32 round trips, so the
+  check after the 8 s limit can come seconds late. Lowering that to 8 gave
+  6-8 s in 6 runs, but it changes resending for every connection and its
+  effect on lossy internet links is unmeasured, so it was not kept. Better
+  fix, when it matters: the host drops a player whose movement updates (20 a
+  second) stop for a few seconds.
+- **The sync test's smoothness check is flaky under sustained load.** When
+  run after other network tests (as in `tests/run_all.sh`), one player
+  sometimes gets another's movement updates in 0.2-0.3 s bursts and the
+  "jumpy" / "choppy" checks fail. Same rate before and after B3 when run
+  alternately (B2 1 in 4, B3 2 in 4); on its own it nearly always passes.
+  Probably several headless games competing for the CPU on one machine;
+  not yet confirmed. Rerun `tests/run_sync_test.sh` on its own before
+  suspecting a regression; to be looked at in a later milestone.
 - **Movement is client-authoritative.** Each player moves their own character
   and the host does not check speed or position. Accepted: the game is for
   friends, and it keeps movement lag-free. Host-validated interactions must
   allow for the host seeing other players about 0.1 s in the past.
-- From the v0.1 report: dropped items can't be picked up, first-person hands
-  can poke into walls, no sound, no sensitivity setting, art is greybox. The
-  refactor milestones address the first, fourth and fifth (pickups, settings,
-  Blender assets) and prepare for sound.
+- **Interactions: the host checks distance, not line of sight.** A modified
+  client could pick something up through a wall within 3.4 m (reach, the
+  item's size and the lag allowance). Accepted for a game among friends; add
+  a host-side ray when something valuable becomes interactable.
+- **Pockets hold one of each item.** Picking up a second cigarette or beer is
+  refused ("You already have one."). Lifting this needs stacks or an
+  inventory, which is out of scope for v0.2.
+- **No world-object snapshot for late joiners yet.** Planned for B3 as a
+  shared get_state/apply_state contract, but the world has no stateful static
+  object yet (dropped items are spawned, and the spawner already brings late
+  joiners up to date). Build it with the first door, seat or switch, so its
+  first user tests it.
+- From the v0.1 report: first-person hands can poke into walls, no sound, no
+  sensitivity setting, art is greybox. The refactor milestones address the
+  sensitivity setting and the art (Blender assets) and prepare for sound.
 
 ## Changed on purpose
 
@@ -30,6 +58,19 @@ will be dealt with, or why it is accepted.
   v0.1 screenshots.
 
 ## Fixed
+
+- **Dropped items couldn't be picked up (v0.1).** `E` picks them up (B3).
+- **"Unable to send packet on channel N, max channels: 0" when players left
+  (B3).** Seen in about 1 run of the network tests in 5. Cause (from the
+  Godot 4.7 and ENet sources): when a disconnect arrives, ENet frees that
+  peer's channels at once, but Godot keeps listing the peer as connected
+  until it handles the disconnect event, later in the same update or, for a
+  peer the host is disconnecting, a round trip later. Anything sent to it in
+  between fails. A graceful ENet disconnect (the earlier guess) would have
+  made that window longer. Fixes: the host handles a leave after the network
+  update (so other leavers in the same update are already gone), and a
+  rejected player now hangs up itself instead of being disconnected by the
+  host (which is kept as a fallback after 3 s).
 
 - **Flaky network tests (v0.1).** Test probes started their scripts once N
   players existed, but a client's own player can be replicated after the

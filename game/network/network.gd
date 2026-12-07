@@ -47,6 +47,8 @@ const PEER_TIMEOUT_MS := 8000
 ## How long a closing connection keeps running so final messages (like the
 ## host's goodbye) are delivered before the disconnect itself.
 const CLOSE_GRACE_SEC := 0.3
+## How long a rejected client has to hang up before the host disconnects it.
+const REJECT_HANG_UP_SEC := 3.0
 
 var state := State.OFFLINE
 var local_player_name := ""
@@ -213,6 +215,17 @@ func _on_peer_connected(peer_id: int) -> void:
 func _on_peer_disconnected(peer_id: int) -> void:
 	if state != State.HOSTING:
 		return
+	# Not now: we are inside ENet's update. When several players leave at
+	# once, ENet has already wiped the others' connections, but Godot lists
+	# them as connected until it reaches their disconnects later in this same
+	# update; anything sent to them now fails ("Unable to send packet ...
+	# max channels: 0"). Once the update is over they are gone.
+	_remove_player.call_deferred(peer_id)
+
+
+func _remove_player(peer_id: int) -> void:
+	if state != State.HOSTING:
+		return
 	_pending_peers.erase(peer_id)
 	if _roster.erase(peer_id):
 		_log("player %d left" % peer_id)
@@ -250,11 +263,12 @@ func _request_join(requested_name: String, version: String) -> void:
 
 func _reject(peer_id: int, reason: String) -> void:
 	_log("rejecting peer %d: %s" % [peer_id, reason])
+	# The client hangs up when it gets this. Hanging up from here instead
+	# would leave it listed as connected but unreachable until it confirms,
+	# and everything sent to it meanwhile fails. Kick it only if it doesn't.
 	_rejected.rpc_id(peer_id, reason)
-	# Disconnecting in the same update would discard the reason on the client
-	# (see _close_transport), so give it a moment to arrive first.
-	get_tree().create_timer(CLOSE_GRACE_SEC).timeout.connect(func() -> void:
-		if state == State.HOSTING and peer_id in multiplayer.get_peers():
+	get_tree().create_timer(REJECT_HANG_UP_SEC).timeout.connect(func() -> void:
+		if state == State.HOSTING and peer_id in multiplayer.get_peers() and not _roster.has(peer_id):
 			_kick(peer_id))
 
 
@@ -319,7 +333,10 @@ func _remove_roster_entry(peer_id: int) -> void:
 
 @rpc("authority", "call_remote", "reliable")
 func _rejected(reason: String) -> void:
-	_disconnect_reason = reason
+	# After this message has been handled: hanging up swaps the connection out.
+	(func() -> void:
+		if state == State.CONNECTING:
+			_fail_connection(reason)).call_deferred()
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -408,6 +425,7 @@ func _kick(peer_id: int) -> void:
 
 
 ## Drops a silent peer after about PEER_TIMEOUT_MS instead of ENet's ~30 s default.
+## Can take longer: see "crashed player" in docs/KNOWN_ISSUES.md.
 func _set_peer_timeout(peer_id: int) -> void:
 	var peer := multiplayer.multiplayer_peer as ENetMultiplayerPeer
 	if peer == null:

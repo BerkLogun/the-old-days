@@ -1,8 +1,9 @@
 class_name World
 extends Node3D
-## The playable level. Provides spawn locations and a place for dropped items;
-## knows nothing about networking (players and dropped items are created by
-## the PlayerSpawner and DroppedItemSpawner child nodes).
+## The playable level. Provides spawn locations, a place for dropped items and
+## the InteractionService; knows nothing about networking itself (players and
+## dropped items are created by the PlayerSpawner and DroppedItemSpawner
+## child nodes).
 
 ## The loaded world is in this group, so gameplay code can find it.
 const GROUP := "world"
@@ -29,6 +30,12 @@ func get_spawn_transform(index: int) -> Transform3D:
 		push_error("World has no spawn points; spawning at the origin.")
 		return Transform3D.IDENTITY
 	return _spawn_points[index % _spawn_points.size()].global_transform
+
+
+## Where players ask to use things in the world (see Interactable).
+func get_interactions() -> InteractionService:
+	# Not an @onready var: players are spawned before this node's _ready.
+	return $InteractionService as InteractionService
 
 
 ## Host only. Drops [param item_id] (in [param state]) from [param hand_position];
