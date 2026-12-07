@@ -31,8 +31,11 @@ port forwarding, CGNAT and the Tailscale / ZeroTier route.
   ramp + platform + steps, boundary walls, 4 spawn points.
 - Retro rendering: the 3D view renders at ~240p and is upscaled with nearest filtering,
   15-bit colour with ordered dithering, distance fog. PS1 vertex snapping exists but is
-  off; set the shader global `retro_vertex_snap` (Project Settings > Shader Globals) to
-  e.g. 480 for a subtle wobble, lower for more.
+  off. All of these are in one resource, `game/core/render_profile.tres` (set
+  `vertex_snap` to e.g. 480 for a subtle wobble, lower for more). Surfaces use the retro
+  shaders: `retro_world` (level geometry, textures projected by world size) and
+  `retro_model` (anything with its own UVs: items, characters, Blender props); both
+  share `shaders/retro.gdshaderinc`. Sky, light and fog: `game/world/afternoon_environment.tres`.
 - First-person controls: click to capture the mouse, WASD to walk, Shift to sprint,
   Space to jump, gravity and collision. Esc leaves the session and returns to the menu.
 - Items: everyone starts with one cigarette, a lighter and one beer, and uses them on
@@ -79,7 +82,7 @@ port forwarding, CGNAT and the Tailscale / ZeroTier route.
 
 # Single-process tests (menu, hosting, player controller); exit code 0 = pass
 /Applications/Godot.app/Contents/MacOS/Godot --headless --path . res://tests/test_local.tscn
-# One module only (menu, sync, animator, controller, items, interaction; files in tests/local/)
+# One module only (menu, sync, animator, controller, items, interaction, rendering; files in tests/local/)
 /Applications/Godot.app/Contents/MacOS/Godot --headless --path . res://tests/test_local.tscn -- --only=items
 
 # Multi-instance connection test (5 real processes, about a minute)
@@ -161,7 +164,7 @@ does, e.g. "Pick up the beer"), `interaction_check(player)` ("" or why not) and
 | Path | Contents |
 |---|---|
 | `game/` | The game, one folder per feature; each scene sits next to its script |
-| `game/core/` | App root (`main.tscn`): low-res 3D viewport + UI layer, menu/world switching |
+| `game/core/` | App root (`main.tscn`): low-res 3D viewport + UI layer, menu/world switching; `RenderProfile` (how the game looks on screen) |
 | `game/network/` | `Network` autoload (sessions, roster), `PlayerSpawner`, `PlayerSync` |
 | `game/player/` | Player (CharacterBody3D): body, first-person hands, items, sync; `PlayerAnimator` |
 | `game/items/` | `ItemDefinition` (an item's rules, one `.tres` each) + `ItemCatalog`; `ItemHolder` (host-validated carried items and actions); `ItemModel` (base of item scenes); `FirstPersonItems` / `ThirdPersonItems` (from `HeldItemPresenter`); `DroppedItem` + spawner |
@@ -169,7 +172,7 @@ does, e.g. "Pick up the beer"), `interaction_check(player)` ("" or why not) and
 | `game/interaction/` | `Interactable` (area on a world object), `InteractionService` (in the World: host-side checks), `Interactor` (local: aiming, prompt, `E`); `InteractionController` (local item keys, HUD hints) |
 | `game/world/` | Greybox test world, `GreyboxBlock` |
 | `game/ui/` | Host / Join menu (UI only, emits signals), in-game HUD |
-| `shaders/` | `retro_world` (surfaces), `retro_screen` (dither / colour depth) |
+| `shaders/` | `retro_world` (level surfaces), `retro_model` (UV-mapped models), `retro.gdshaderinc` (shared: vertex snap), `retro_screen` (dither / colour depth) |
 | `assets/` | Placeholder textures and materials |
 | `tools/` | Placeholder texture generator, `export_release.sh` |
 | `docs/` | `PLAYING.md`: the guide for players (shipped with the build) |

@@ -21,9 +21,9 @@ const MAIN_MENU_SCENE: PackedScene = preload("res://game/ui/main_menu.tscn")
 const WORLD_SCENE: PackedScene = preload("res://game/world/world.tscn")
 const HUD_SCENE: PackedScene = preload("res://game/ui/hud.tscn")
 
-## Target vertical resolution of the 3D view. The real value is the window
-## height divided by the nearest whole-number scale, so pixels stay square.
-@export var target_vertical_resolution := 240
+## How the game looks on screen (resolution, colour depth, dither, vertex
+## wobble). Applied on start; call apply_render_profile() after changing it.
+@export var render_profile: RenderProfile = preload("res://game/core/render_profile.tres")
 
 var _menu: MainMenu
 var _world: World
@@ -38,7 +38,7 @@ func _ready() -> void:
 	# Closing the window goes through quit() so the session ends cleanly.
 	get_tree().auto_accept_quit = false
 	_retro_screen.resized.connect(_update_render_scale)
-	_update_render_scale()
+	apply_render_profile()
 	Network.session_started.connect(_on_session_started)
 	Network.connection_failed.connect(_on_connection_failed)
 	Network.session_ended.connect(_on_session_ended)
@@ -158,11 +158,19 @@ func _hide_menu() -> void:
 		_menu = null
 
 
+## Applies [member render_profile] to the screen pass and the retro shaders.
+func apply_render_profile() -> void:
+	var screen := _retro_screen.material as ShaderMaterial
+	screen.set_shader_parameter(&"color_levels", render_profile.color_levels)
+	screen.set_shader_parameter(&"dither_strength", render_profile.dither_strength)
+	RenderingServer.global_shader_parameter_set(&"retro_vertex_snap", render_profile.vertex_snap)
+	_update_render_scale()
+
+
 func _update_render_scale() -> void:
 	var height := _retro_screen.size.y
-	if height <= 0.0:
-		return
-	_retro_screen.stretch_shrink = maxi(1, roundi(height / target_vertical_resolution))
+	if height > 0.0:
+		_retro_screen.stretch_shrink = render_profile.shrink_for(height)
 
 
 func _apply_command_line(args: PackedStringArray) -> void:

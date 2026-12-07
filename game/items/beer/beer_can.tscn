@@ -1,26 +1,23 @@
-[gd_scene load_steps=12 format=3]
+[gd_scene load_steps=13 format=3]
 
 [ext_resource type="Script" path="res://game/items/beer/beer_can_model.gd" id="1_script"]
+[ext_resource type="Shader" path="res://shaders/retro_model.gdshader" id="retro_model"]
 
-[sub_resource type="StandardMaterial3D" id="Mat_can"]
-diffuse_mode = 1
-specular_mode = 2
-albedo_color = Color(0.18, 0.42, 0.22, 1)
+[sub_resource type="ShaderMaterial" id="Mat_can"]
+shader = ExtResource("retro_model")
+shader_parameter/albedo_color = Color(0.18, 0.42, 0.22, 1)
 
-[sub_resource type="StandardMaterial3D" id="Mat_band"]
-diffuse_mode = 1
-specular_mode = 2
-albedo_color = Color(0.9, 0.86, 0.72, 1)
+[sub_resource type="ShaderMaterial" id="Mat_band"]
+shader = ExtResource("retro_model")
+shader_parameter/albedo_color = Color(0.9, 0.86, 0.72, 1)
 
-[sub_resource type="StandardMaterial3D" id="Mat_lid"]
-diffuse_mode = 1
-specular_mode = 2
-albedo_color = Color(0.72, 0.72, 0.74, 1)
+[sub_resource type="ShaderMaterial" id="Mat_lid"]
+shader = ExtResource("retro_model")
+shader_parameter/albedo_color = Color(0.72, 0.72, 0.74, 1)
 
-[sub_resource type="StandardMaterial3D" id="Mat_hole"]
-diffuse_mode = 1
-specular_mode = 2
-albedo_color = Color(0.05, 0.05, 0.05, 1)
+[sub_resource type="ShaderMaterial" id="Mat_hole"]
+shader = ExtResource("retro_model")
+shader_parameter/albedo_color = Color(0.05, 0.05, 0.05, 1)
 
 [sub_resource type="CylinderMesh" id="Mesh_can"]
 material = SubResource("Mat_can")

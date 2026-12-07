@@ -12,15 +12,15 @@
 [ext_resource type="Script" path="res://game/interaction/interactor.gd" id="12_interactor"]
 [ext_resource type="Script" path="res://game/items/first_person_items.gd" id="6_first_person"]
 [ext_resource type="Script" path="res://game/items/third_person_items.gd" id="7_third_person"]
+[ext_resource type="Shader" path="res://shaders/retro_model.gdshader" id="retro_model"]
 
 [sub_resource type="CapsuleShape3D" id="Shape_body"]
 radius = 0.35
 height = 1.8
 
-[sub_resource type="StandardMaterial3D" id="Mat_shirt"]
-diffuse_mode = 1
-specular_mode = 2
-albedo_color = Color(0.3, 0.36, 0.5, 1)
+[sub_resource type="ShaderMaterial" id="Mat_shirt"]
+shader = ExtResource("retro_model")
+shader_parameter/albedo_color = Color(0.3, 0.36, 0.5, 1)
 
 [sub_resource type="BoxMesh" id="Mesh_torso"]
 material = SubResource("Mat_shirt")
@@ -30,19 +30,17 @@ size = Vector3(0.46, 0.62, 0.26)
 material = SubResource("Mat_shirt")
 size = Vector3(0.13, 0.32, 0.13)
 
-[sub_resource type="StandardMaterial3D" id="Mat_trousers"]
-diffuse_mode = 1
-specular_mode = 2
-albedo_color = Color(0.2, 0.2, 0.24, 1)
+[sub_resource type="ShaderMaterial" id="Mat_trousers"]
+shader = ExtResource("retro_model")
+shader_parameter/albedo_color = Color(0.2, 0.2, 0.24, 1)
 
 [sub_resource type="BoxMesh" id="Mesh_leg"]
 material = SubResource("Mat_trousers")
 size = Vector3(0.17, 0.8, 0.19)
 
-[sub_resource type="StandardMaterial3D" id="Mat_skin"]
-diffuse_mode = 1
-specular_mode = 2
-albedo_color = Color(0.85, 0.66, 0.52, 1)
+[sub_resource type="ShaderMaterial" id="Mat_skin"]
+shader = ExtResource("retro_model")
+shader_parameter/albedo_color = Color(0.85, 0.66, 0.52, 1)
 
 [sub_resource type="BoxMesh" id="Mesh_forearm"]
 material = SubResource("Mat_skin")
@@ -56,10 +54,9 @@ size = Vector3(0.3, 0.32, 0.3)
 material = SubResource("Mat_skin")
 size = Vector3(0.1, 0.1, 0.1)
 
-[sub_resource type="StandardMaterial3D" id="Mat_hair"]
-diffuse_mode = 1
-specular_mode = 2
-albedo_color = Color(0.16, 0.12, 0.1, 1)
+[sub_resource type="ShaderMaterial" id="Mat_hair"]
+shader = ExtResource("retro_model")
+shader_parameter/albedo_color = Color(0.16, 0.12, 0.1, 1)
 
 [sub_resource type="BoxMesh" id="Mesh_hair"]
 material = SubResource("Mat_hair")

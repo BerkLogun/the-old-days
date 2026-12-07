@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="RenderProfile" format=3]
+
+[ext_resource type="Script" path="res://game/core/render_profile.gd" id="1_profile"]
+
+[resource]
+script = ExtResource("1_profile")
+vertical_resolution = 240
+color_levels = 32.0
+dither_strength = 1.0
+vertex_snap = 0.0

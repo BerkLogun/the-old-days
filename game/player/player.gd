@@ -211,8 +211,8 @@ func _update_remote(delta: float) -> void:
 
 func _apply_shirt_color() -> void:
 	var torso := $VisualRoot/BodyMesh as MeshInstance3D
-	var shirt := (torso.mesh.surface_get_material(0) as StandardMaterial3D).duplicate() as StandardMaterial3D
+	var shirt := torso.mesh.surface_get_material(0).duplicate() as ShaderMaterial
 	var peer_id := get_multiplayer_authority()
-	shirt.albedo_color = SHIRT_COLORS[absi(hash(peer_id)) % SHIRT_COLORS.size()]
+	shirt.set_shader_parameter(&"albedo_color", SHIRT_COLORS[absi(hash(peer_id)) % SHIRT_COLORS.size()])
 	for mesh_path in ["VisualRoot/BodyMesh", "VisualRoot/LeftArm/Mesh", "VisualRoot/RightArm/Mesh"]:
 		(get_node(mesh_path) as MeshInstance3D).material_override = shirt
