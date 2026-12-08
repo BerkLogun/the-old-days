@@ -20,10 +20,11 @@ STAGE=build/image
 rm -rf "$STAGE"; mkdir -p "$STAGE"
 cp build/server/olddays-server.arm64 docker/server/Dockerfile docker/server/entrypoint.sh "$STAGE"/
 
-TAGS=(-t "olddays-server:$VERSION" -t "$IMAGE:$VERSION" -t "$IMAGE:latest")
+TAGS=(-t "$IMAGE:$VERSION" -t "$IMAGE:latest")
 if [ "${1:-}" = --push ]; then
 	docker buildx build --platform linux/arm64 "${TAGS[@]}" --push "$STAGE"
 else
-	docker buildx build --platform linux/arm64 "${TAGS[@]}" --load "$STAGE"
+	# Also the short local name the container test uses.
+	docker buildx build --platform linux/arm64 "${TAGS[@]}" -t "olddays-server:$VERSION" --load "$STAGE"
 fi
 echo "Image: $IMAGE:$VERSION ($(git rev-parse --short HEAD))"
