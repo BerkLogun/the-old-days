@@ -1,22 +1,17 @@
 class_name PlayerSync
-extends MultiplayerSynchronizer
-## Network state of one player: position, view direction and grounded flag.
-##
-## The player's owner writes its state with [method capture] every physics
-## tick; this synchronizer sends it ~20 times a second (replication_interval)
-## over an unreliable channel. Godot only accepts these updates from the
-## node's multiplayer authority, so a client can't move someone else's player.
-## The host relays each client's updates to the other clients.
-##
-## Everyone else turns the updates into smooth motion with snapshot
-## interpolation: each update is stored with the sender's timestamp and the
-## player is drawn [constant INTERPOLATION_DELAY] seconds in the past,
-## blending between the two snapshots around that moment. Updates that arrive
-## late or out of order are harmless; a lost update is simply skipped over.
+extends Node
+## Smooth motion of a player someone else controls, from the server's
+## snapshots (MovementReplicator): snapshot interpolation. Each snapshot is
+## stored with the server's timestamp and the player is drawn
+## [member interpolation_delay] seconds in the past, blending between the two
+## snapshots around that moment. Snapshots that arrive late or out of order
+## are harmless; a lost one is simply skipped over. When snapshots stop, the
+## player stays at the last one (no guessing ahead).
 
-## How far in the past remote players are drawn. Two send intervals (2 x 50 ms)
-## hides one lost or late packet.
-const INTERPOLATION_DELAY := 0.1
+## How far in the past remote players are drawn. Two snapshot intervals
+## (2 x 50 ms at 20 Hz) hide one lost or late packet. Changeable for
+## benchmarking (Main's --interp-delay).
+static var interpolation_delay := 0.1
 ## Snapshots further apart than this are treated as a teleport, not motion.
 const TELEPORT_DISTANCE := 5.0
 const MAX_SNAPSHOTS := 32
@@ -26,18 +21,18 @@ const MAX_TIME_WARP := 0.1
 ## If drawing falls this far behind the newest update (e.g. after a long
 ## hitch), jump straight to the current estimate instead of easing.
 const MAX_LAG := 0.5
-## The send clock is steered towards real time by this fraction of the
-## difference every physics tick, so drift is corrected without a visible step...
-const SEND_CLOCK_CORRECTION := 0.02
-## ...unless it is this far off (a real hitch), when it is reset at once.
-const MAX_SEND_CLOCK_DRIFT := 0.25
-
-# Replicated (see the replication config in player.tscn). Written by the owner.
-var net_time := 0.0
-var net_position := Vector3.ZERO
-var net_yaw := 0.0
-var net_pitch := 0.0
-var net_on_floor := true
+## Snapshots that arrive later than the fastest ones (jitter; Wi-Fi often
+## delivers in bursts), or gaps where some were lost, would leave nothing to
+## blend towards: the player would freeze, then jump. The delay grows by up to
+## this much to cover the lateness seen recently...
+const MAX_EXTRA_DELAY := 0.4
+## ...and forgets it at this many seconds per second once the connection is
+## steady again, so a calm connection goes back to the base delay.
+const LATENESS_FORGET_RATE := 0.02
+## How fast the extra delay is taken up (slow motion at this fraction of
+## normal speed less) and given back (fast forward), in seconds per second.
+const DELAY_GROW_RATE := 0.5
+const DELAY_SHRINK_RATE := 0.05
 
 var _snapshots: Array[Dictionary] = []
 ## Estimated (local clock - sender clock), including the network delay.
@@ -46,41 +41,26 @@ var _target_clock_offset := 0.0
 var _clock_offset := 0.0
 var _has_clock_offset := false
 var _last_sample_time := 0.0
-## Owner side: timestamp clock for outgoing state (see capture).
-var _send_clock := -1.0
-
-
-func _ready() -> void:
-	synchronized.connect(func() -> void: record_snapshot(_now()))
-
-
-## Owner side: records the state to send with the next update. Call it once per
-## physics tick, after moving.
-##
-## Timestamps advance by one physics tick per call, because physics steps
-## sometimes run back-to-back to catch up and raw wall-clock stamps would make
-## evenly spaced positions look unevenly timed. Physics time also drifts
-## slowly from real time, so the clock is nudged towards real time a little
-## every tick (and reset after a long hitch); receivers never fall behind and
-## never see a sudden step in the timestamps.
-func capture(position: Vector3, yaw: float, pitch: float, on_floor: bool) -> void:
-	var now := _now()
-	_send_clock += 1.0 / Engine.physics_ticks_per_second
-	var drift := now - _send_clock
-	if _send_clock < 0.0 or absf(drift) > MAX_SEND_CLOCK_DRIFT:
-		_send_clock = now
-	else:
-		_send_clock += drift * SEND_CLOCK_CORRECTION
-	net_time = _send_clock
-	net_position = position
-	net_yaw = yaw
-	net_pitch = pitch
-	net_on_floor = on_floor
+## Largest recent lateness of a snapshot (seconds), decaying over time.
+var _late_peak := 0.0
+var _last_arrival := 0.0
+## Usual time between snapshots (seconds, sender clock): the shortest seen
+## recently. A longer step means snapshots were lost.
+var _interval := 0.0
+## Extra drawing delay (seconds) on top of interpolation_delay; eases towards
+## what _late_peak calls for.
+var _extra_delay := 0.0
 
 
 ## Remote side: true once at least one update has arrived.
 func has_state() -> bool:
 	return not _snapshots.is_empty()
+
+
+## How far in the past (seconds) the player is drawn now: the base
+## interpolation_delay plus whatever recent jitter called for.
+func get_delay() -> float:
+	return interpolation_delay + _extra_delay
 
 
 ## Remote side: the interpolated state to draw at local time [param now]
@@ -90,10 +70,14 @@ func sample(now := _now()) -> Dictionary:
 	var elapsed := clampf(now - _last_sample_time, 0.0, 0.25)
 	_last_sample_time = now
 	_clock_offset = move_toward(_clock_offset, _target_clock_offset, elapsed * MAX_TIME_WARP)
-	var render_time := now - _clock_offset - INTERPOLATION_DELAY
-	if not _snapshots.is_empty() and _snapshots.back().time - render_time > MAX_LAG:
+	# The base delay already covers half its length of lateness.
+	var wanted := clampf(_late_peak - interpolation_delay * 0.5, 0.0, MAX_EXTRA_DELAY)
+	_extra_delay = move_toward(_extra_delay, wanted,
+			elapsed * (DELAY_GROW_RATE if wanted > _extra_delay else DELAY_SHRINK_RATE))
+	var render_time := now - _clock_offset - get_delay()
+	if not _snapshots.is_empty() and _snapshots.back().time - render_time > MAX_LAG + _extra_delay:
 		_clock_offset = _target_clock_offset
-		render_time = now - _clock_offset - INTERPOLATION_DELAY
+		render_time = now - _clock_offset - get_delay()
 	# Drop snapshots that are entirely in the past, keeping one before render_time.
 	while _snapshots.size() >= 2 and _snapshots[1].time <= render_time:
 		_snapshots.pop_front()
@@ -113,31 +97,46 @@ func sample(now := _now()) -> Dictionary:
 	}
 
 
-## Remote side: stores the just-received net_* values, which arrived at local
-## time [param now]. Called automatically when an update arrives.
-func record_snapshot(now: float) -> void:
+## Stores a snapshot taken at server time [param sent] that arrived at local
+## time [param now] (seconds).
+func add_snapshot(sent: float, now: float, position: Vector3, yaw: float, pitch: float,
+		on_floor: bool) -> void:
 	# The smallest (local - sender) difference seen is the best estimate of the
 	# clock offset plus the fastest delivery time. Let it creep up slowly so a
 	# lasting increase in latency is eventually accepted instead of stuttering.
-	var offset := now - net_time
+	var offset := now - sent
 	if not _has_clock_offset:
 		_target_clock_offset = offset
 		_clock_offset = offset
 		_last_sample_time = now
+		_last_arrival = now
 		_has_clock_offset = true
-	elif offset < _target_clock_offset:
+	var newer: bool = _snapshots.is_empty() or sent > _snapshots.back().time
+	if newer:
+		# How long the drawing had to wait for this one beyond the usual: its
+		# own lateness, plus the gap left by any lost before it. (A stale one
+		# that is dropped anyway doesn't call for more delay.)
+		var late := offset - _target_clock_offset
+		if not _snapshots.is_empty():
+			var step: float = sent - _snapshots.back().time
+			_interval = step if _interval <= 0.0 or step < _interval else lerpf(_interval, step, 0.02)
+			if step < MAX_LAG:  # (a longer one is a pause, e.g. a server hitch)
+				late += maxf(step - _interval, 0.0)
+		_late_peak = maxf(late, _late_peak - maxf(now - _last_arrival, 0.0) * LATENESS_FORGET_RATE)
+		_last_arrival = now
+	if offset < _target_clock_offset:
 		_target_clock_offset = offset
 	else:
 		_target_clock_offset = lerpf(_target_clock_offset, offset, 0.01)
 
-	if not _snapshots.is_empty() and net_time <= _snapshots.back().time:
+	if not newer:
 		return  # Out of order or duplicate.
 	_snapshots.append({
-		"time": net_time,
-		"position": net_position,
-		"yaw": net_yaw,
-		"pitch": net_pitch,
-		"on_floor": net_on_floor,
+		"time": sent,
+		"position": position,
+		"yaw": yaw,
+		"pitch": pitch,
+		"on_floor": on_floor,
 	})
 	if _snapshots.size() > MAX_SNAPSHOTS:
 		_snapshots.pop_front()

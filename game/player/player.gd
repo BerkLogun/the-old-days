@@ -3,24 +3,36 @@ extends CharacterBody3D
 ## A player: first-person control for the local one, smooth third-person
 ## presentation for everyone else's.
 ##
-## Local (this machine is the node's multiplayer authority): takes intent
-## from its PlayerInput, moves with physics (walk, sprint, jump, gravity,
-## collision), owns the camera, hides its own body, and hands its state to
-## PlayerSync. It tells the World it is the local player, so the HUD can
-## follow it.
+## Movement is server-authoritative. Every physics tick the controlling
+## machine turns its PlayerInput into a numbered MoveInput; [method _step]
+## (walk, sprint, jump, gravity, collision) is the one movement rule, run:
+## - on the server, for every player, from the inputs it received
+##   (ServerInputQueue: in order, once each, never faster than real time);
+## - on the owner's machine, at once, as a prediction, so moving never waits
+##   for the network. The inputs go to the server (MovementReplicator); when
+##   the server's state for an input differs from what was predicted, the
+##   player is put where the server says and the inputs the server hasn't
+##   applied yet are replayed ([method _reconcile]); the camera eases over the
+##   difference.
+## A listen-server host is the server for its own player: no prediction.
 ##
-## Remote: no physics or input; every frame it takes the interpolated state
-## from PlayerSync (position, yaw, head pitch, grounded) and animates the
-## body from how fast it is actually moving.
+## Local (this machine is the node's multiplayer authority): owns the camera,
+## hides its own body, and tells the World it is the local player, so the HUD
+## can follow it.
+##
+## Remote on a client: no physics; every frame it takes the interpolated
+## state from PlayerSync (fed by the server's snapshots) and animates the body
+## from how fast it is actually moving. Remote on the server: simulated as
+## above and drawn with physics interpolation (listen server).
 ##
 ## On a dedicated server every player is remote and nobody looks at them: the
-## body, its animation, the name plate and held-item models are removed, and
-## only position and facing are kept (interactions and drops use them).
+## body, its animation, the name plate and held-item models are removed.
 ##
-## Local smoothness: physics runs at a fixed 60 Hz with physics interpolation
-## enabled (project setting). The camera is top-level and positioned every
-## rendered frame from the interpolated body position, while its rotation comes
-## straight from the mouse, so looking around never waits for a physics tick.
+## Local smoothness: physics runs at a fixed rate (60 Hz) with physics
+## interpolation enabled (project setting). The camera is top-level and
+## positioned every rendered frame from the interpolated body position, while
+## its rotation comes straight from the mouse, so looking around never waits
+## for a physics tick.
 
 @export_group("Movement")
 @export var walk_speed := 3.5
@@ -45,8 +57,24 @@ const SHIRT_COLORS: Array[Color] = [
 	Color(0.6, 0.48, 0.22), Color(0.42, 0.3, 0.5), Color(0.22, 0.45, 0.5),
 ]
 
+## Inputs a client sends per second (each batch repeats the last few inputs).
+const INPUT_SEND_HZ := 30
+## Each batch carries this many of the newest inputs: losing two batches in a
+## row still loses no input at 60 Hz.
+const INPUT_REDUNDANCY := 6
+## Predicted ticks kept for replay (2 s at 60 Hz); older ones are dropped.
+const MAX_HISTORY := 120
+## A prediction this close to the server's state counts as right.
+const CORRECTION_TOLERANCE := 0.01
+## The camera eases over a correction at this rate (per second)...
+const CORRECTION_DECAY := 12.0
+## ...unless it is bigger than this (metres): then it just jumps.
+const MAX_SMOOTHED_CORRECTION := 2.0
+
 ## Display name, set by the spawner from the host's roster.
 var player_name := ""
+## Local player on a client: how its prediction has fared (for diagnostics).
+var prediction_stats := {"corrections": 0, "max_error": 0.0, "replayed": 0}
 
 var _is_local := false
 ## Local player only: the world it announced itself to.
@@ -57,6 +85,26 @@ var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 var _bob_phase := 0.0
 var _remote_speed := 0.0
 var _last_remote_position := Vector3.ZERO
+## Grounded after the last movement step. Part of the simulated state (unlike
+## is_on_floor(), it can be restored when replaying from the server's state).
+var _grounded := false
+## Server: this player's inputs (remote players only).
+var _inputs := ServerInputQueue.new()
+## Client, local player: next input number, predicted ticks not yet confirmed
+## (Dictionaries: input, position, velocity, grounded), ticks since last send.
+var _next_seq := 0
+var _history: Array[Dictionary] = []
+var _ticks_since_send := 0
+## Client, local player: the newest server state not yet compared with the
+## prediction (Dictionary: ack, position, velocity, grounded; empty if none).
+var _server_state := {}
+## Client, local player: the last server state compared with the prediction.
+## Snapshots repeat it while the server has no new input of ours to simulate
+## (it is waiting for them); those need no second look.
+var _confirmed := {}
+## Client, local player: how far the camera is drawn from the body after a
+## correction (eases to zero).
+var _correction_offset := Vector3.ZERO
 ## Remote players: local time (seconds) their position was last updated for.
 ## Lets diagnostics measure motion against the moment it was actually sampled.
 var remote_sample_time := 0.0
@@ -66,6 +114,7 @@ var remote_sample_time := 0.0
 @onready var _camera_pivot: Node3D = $CameraPivot
 @onready var _camera: Camera3D = $CameraPivot/Camera3D
 @onready var _name_plate: Label3D = $NamePlate
+@onready var _name_plate_offset: Vector3 = _name_plate.position
 @onready var _items: ItemHolder = $Items
 @onready var _input: PlayerInput = $PlayerInput
 
@@ -107,9 +156,17 @@ func _ready() -> void:
 		_input.queue_free()
 		_input = null
 		_camera.queue_free()
-		set_physics_process(false)
-		# Remote motion is interpolated by PlayerSync; don't interpolate it twice.
-		physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		if not multiplayer.is_server():
+			# Moved by PlayerSync's interpolation; don't interpolate it twice.
+			set_physics_process(false)
+			physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		elif _visual_root != null:
+			# Listen host: the body is simulated from the owner's inputs, which
+			# arrive unevenly (a short freeze, then a quick catch-up). Draw it
+			# like clients do instead: through PlayerSync, a moment behind.
+			for node: Node3D in [_visual_root, _name_plate]:
+				node.top_level = true
+				node.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 		_last_remote_position = global_position
 
 
@@ -179,6 +236,59 @@ func is_local() -> bool:
 	return _is_local
 
 
+## Where this machine draws the player: for the local player the
+## interpolated position between physics ticks; for someone else's, where
+## PlayerSync placed it (on a listen host that is the drawn body, not the
+## simulated one).
+func get_visual_position() -> Vector3:
+	if not _is_local and _visual_root != null and _visual_root.top_level:
+		return _visual_root.global_position
+	if is_physics_processing() and is_inside_tree():
+		return get_global_transform_interpolated().origin
+	return global_position
+
+
+## Server: inputs that arrived for this player (from its owner only; the
+## MovementReplicator checks the sender).
+func receive_inputs(inputs: Array[MoveInput]) -> void:
+	if multiplayer.is_server() and not _is_local:
+		_inputs.receive(inputs)
+
+
+## Server: number of the last input simulated for this player (-1: none yet).
+func last_processed_input() -> int:
+	return _inputs.last_processed
+
+
+## Server: what a snapshot says about this player to its owner.
+func get_owner_state() -> Dictionary:
+	return {"ack": _inputs.last_processed, "position": global_position, "velocity": velocity,
+			"grounded": _grounded}
+
+
+## Client, local player: the server's state after input [code]ack[/code]
+## (see get_owner_state). Compared with the prediction on the next tick.
+func receive_server_state(state: Dictionary) -> void:
+	if not _is_local or multiplayer.is_server():
+		return
+	if _server_state.is_empty() or state.ack >= _server_state.ack:
+		_server_state = state
+
+
+## Client, remote player: a snapshot from the server, taken at server time
+## [param time].
+func receive_snapshot(time: float, position: Vector3, yaw: float, pitch: float, on_floor: bool) -> void:
+	if not _is_local and not multiplayer.is_server():
+		_sync.add_snapshot(time, PlayerSync._now(), position, yaw, pitch, on_floor)
+
+
+## Listen host, someone else's player: records the simulated state at server
+## time [param time] (once per physics tick, by the MovementReplicator) for
+## drawing it smoothly.
+func record_simulated_state(time: float) -> void:
+	_sync.add_snapshot(time, PlayerSync._now(), global_position, rotation.y, _pitch, _grounded)
+
+
 ## Moves the player instantly (spawning / respawning), without interpolating
 ## from the old position.
 func teleport(target: Transform3D) -> void:
@@ -186,6 +296,10 @@ func teleport(target: Transform3D) -> void:
 	_yaw = target.basis.get_euler().y
 	rotation = Vector3(0.0, _yaw, 0.0)
 	velocity = Vector3.ZERO
+	_grounded = false
+	_history.clear()
+	_confirmed = {}
+	_correction_offset = Vector3.ZERO
 	reset_physics_interpolation()
 
 
@@ -194,63 +308,153 @@ func _process(delta: float) -> void:
 		var look := _input.take_look()
 		if look != Vector2.ZERO:
 			set_look(_yaw + look.x, _pitch + look.y)
+		_correction_offset *= exp(-CORRECTION_DECAY * delta)
 		_update_camera()
 	else:
 		_update_remote(delta)
 
 
 func _physics_process(delta: float) -> void:
-	if not is_local():
-		return
-	rotation.y = _yaw
-	_camera_pivot.rotation.x = _pitch
+	if _is_local:
+		if not _server_state.is_empty():
+			_reconcile()
+		var input := MoveInput.create(_next_seq, _input.get_move(), _input.is_jump_pressed(),
+				_input.is_sprinting(), _yaw, _pitch)
+		_next_seq += 1
+		_step(input)
+		if not multiplayer.is_server():
+			_remember(input)
+			_send_inputs()
+		if _grounded:
+			var walked := Vector2(velocity.x, velocity.z).length() * delta
+			_bob_phase = fmod(_bob_phase + walked * view_bob_per_meter * PI, TAU)
+	else:
+		# Server, someone else's player: simulate what they asked for.
+		for input in _inputs.take_for_tick():
+			_step(input)
 
-	if not is_on_floor():
+
+## The movement rule: one physics tick of [param input]. Runs the same on the
+## server (authoritative), on the owner's machine (prediction) and in replays.
+func _step(input: MoveInput) -> void:
+	var delta := 1.0 / Engine.physics_ticks_per_second
+	rotation.y = input.yaw
+	if not _is_local:
+		_yaw = input.yaw
+		_pitch = input.pitch
+	_camera_pivot.rotation.x = input.pitch
+
+	if not _grounded:
 		velocity.y -= _gravity * delta
-	elif _input.is_jump_pressed():
+	elif input.jump:
 		velocity.y = jump_velocity
 
-	var move := _input.get_move()
-	var direction := Basis(Vector3.UP, _yaw) * Vector3(move.x, 0.0, move.y)
-	var speed := sprint_speed if _input.is_sprinting() else walk_speed
-	var acceleration := ground_acceleration if is_on_floor() else air_acceleration
+	var direction := Basis(Vector3.UP, input.yaw) * Vector3(input.move.x, 0.0, input.move.y)
+	var speed := sprint_speed if input.sprint else walk_speed
+	var acceleration := ground_acceleration if _grounded else air_acceleration
 	var horizontal := Vector3(velocity.x, 0.0, velocity.z)
 	horizontal = horizontal.move_toward(direction * speed, acceleration * speed * delta)
 	velocity.x = horizontal.x
 	velocity.z = horizontal.z
 
 	move_and_slide()
-	_sync.capture(global_position, _yaw, _pitch, is_on_floor())
+	_grounded = is_on_floor()
 
-	if is_on_floor():
-		var walked := Vector2(velocity.x, velocity.z).length() * delta
-		_bob_phase = fmod(_bob_phase + walked * view_bob_per_meter * PI, TAU)
+
+## Client, local player: keeps the predicted tick for replaying.
+func _remember(input: MoveInput) -> void:
+	_history.append({"input": input, "position": global_position, "velocity": velocity,
+			"grounded": _grounded})
+	if _history.size() > MAX_HISTORY:
+		_history.pop_front()
+
+
+## Client, local player: sends the newest inputs, INPUT_SEND_HZ times a second.
+func _send_inputs() -> void:
+	_ticks_since_send += 1
+	if _ticks_since_send * INPUT_SEND_HZ < Engine.physics_ticks_per_second or _history.is_empty():
+		return
+	_ticks_since_send = 0
+	var batch: Array[MoveInput] = []
+	for i in range(maxi(0, _history.size() - INPUT_REDUNDANCY), _history.size()):
+		batch.append(_history[i].input)
+	var replicator := _world.get_movement() if is_instance_valid(_world) else null
+	if replicator != null:
+		replicator.send_inputs(MoveInput.encode_batch(batch))
+
+
+## Client, local player: compares the server's state with what was predicted
+## for the same input; if they differ, takes the server's state and replays
+## the inputs the server hasn't applied yet.
+func _reconcile() -> void:
+	var state := _server_state
+	_server_state = {}
+	if not _confirmed.is_empty():
+		if state.ack < _confirmed.ack:
+			return  # older than what was already checked
+		if state.ack == _confirmed.ack and _same_state(_confirmed, state):
+			return  # the server simulated nothing new for us since
+	# Forget what the server has confirmed.
+	var predicted := {}
+	while not _history.is_empty() and _history[0].input.seq <= state.ack:
+		predicted = _history.pop_front()
+	_confirmed = state
+	if not predicted.is_empty() and predicted.input.seq == state.ack and _same_state(predicted, state):
+		return
+	var before := global_position
+	global_position = state.position
+	velocity = state.velocity
+	_grounded = state.grounded
+	for entry in _history:
+		_step(entry.input)
+		entry.position = global_position
+		entry.velocity = velocity
+		entry.grounded = _grounded
+	var error := before.distance_to(global_position)
+	prediction_stats.corrections += 1
+	prediction_stats.replayed += _history.size()
+	prediction_stats.max_error = maxf(prediction_stats.max_error, error)
+	_correction_offset += before - global_position
+	if _correction_offset.length() > MAX_SMOOTHED_CORRECTION:
+		_correction_offset = Vector3.ZERO
+		reset_physics_interpolation()
+
+
+func _same_state(a: Dictionary, b: Dictionary) -> bool:
+	return a.position.distance_to(b.position) <= CORRECTION_TOLERANCE \
+			and a.velocity.distance_to(b.velocity) <= CORRECTION_TOLERANCE * 10.0 \
+			and a.grounded == b.grounded
 
 
 func _update_camera() -> void:
 	var bob := absf(sin(_bob_phase)) * view_bob_amount
-	var eye := get_global_transform_interpolated().origin + Vector3(0.0, eye_height + bob, 0.0)
+	var eye := get_global_transform_interpolated().origin + _correction_offset \
+			+ Vector3(0.0, eye_height + bob, 0.0)
 	_camera.global_transform = Transform3D(Basis.from_euler(Vector3(_pitch, _yaw, 0.0)), eye)
 
 
 func _update_remote(delta: float) -> void:
-	var on_floor := true
-	if _sync.has_state():
-		remote_sample_time = PlayerSync._now()
-		var state := _sync.sample(remote_sample_time)
+	if _visual_root == null or not _sync.has_state():
+		return
+	remote_sample_time = PlayerSync._now()
+	var state := _sync.sample(remote_sample_time)
+	var on_floor: bool = state.on_floor
+	if _visual_root.top_level:
+		# Listen host: move only what is seen; the body stays where it is simulated.
+		_visual_root.global_transform = Transform3D(Basis(Vector3.UP, state.yaw), state.position)
+		_name_plate.global_position = state.position + _name_plate_offset
+		_visual_root.set_look_pitch(state.pitch)
+	else:
 		global_position = state.position
 		rotation.y = state.yaw
 		_pitch = state.pitch
-		on_floor = state.on_floor
-	if _visual_root == null:
-		return
-	_visual_root.set_look_pitch(_pitch)
+		_visual_root.set_look_pitch(_pitch)
+	var drawn := get_visual_position()
 	if delta > 0.0:
-		var moved := Vector2(global_position.x - _last_remote_position.x,
-				global_position.z - _last_remote_position.z).length()
+		var moved := Vector2(drawn.x - _last_remote_position.x, drawn.z - _last_remote_position.z).length()
 		# Smoothed, so frame-to-frame unevenness doesn't flicker the animation.
 		_remote_speed = lerpf(_remote_speed, moved / delta, clampf(10.0 * delta, 0.0, 1.0))
-	_last_remote_position = global_position
+	_last_remote_position = drawn
 	_visual_root.update_locomotion(_remote_speed, on_floor, delta)
 
 

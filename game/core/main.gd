@@ -27,6 +27,11 @@ extends Node
 ##   --port=PORT            port for --host / --join (default 7777)
 ##   --name=NAME            player name (default "Player")
 ##   --quit-after-seconds=N quit normally (like closing the window) after N s
+## Network tuning, for benchmarks (every machine in a session must use the
+## same --physics-hz; the others only matter where noted):
+##   --physics-hz=N         physics ticks per second (default 60)
+##   --snapshot-hz=N        server: movement snapshots per second (default 20)
+##   --interp-delay=S       clients: how far in the past others are drawn (default 0.1)
 
 const MAIN_MENU_SCENE: PackedScene = preload("res://game/ui/main_menu.tscn")
 const WORLD_SCENE: PackedScene = preload("res://game/world/world.tscn")
@@ -52,6 +57,7 @@ func _ready() -> void:
 	# Closing the window goes through quit() so the session ends cleanly.
 	get_tree().auto_accept_quit = false
 	var options := parse_options(OS.get_cmdline_user_args())
+	_apply_tuning(options)
 	if options.has("quit-after-seconds"):
 		get_tree().create_timer(float(options["quit-after-seconds"])).timeout.connect(quit)
 	if DedicatedServer.is_requested(options):
@@ -73,6 +79,16 @@ static func parse_options(args: PackedStringArray) -> Dictionary:
 		var parts := arg.trim_prefix("--").split("=", true, 1)
 		options[parts[0]] = parts[1] if parts.size() > 1 else ""
 	return options
+
+
+## Applies the network tuning options (see the header).
+static func _apply_tuning(options: Dictionary) -> void:
+	if options.has("physics-hz"):
+		Engine.physics_ticks_per_second = clampi(int(options["physics-hz"]), 10, 240)
+	if options.has("snapshot-hz"):
+		MovementReplicator.snapshot_hz = clampf(float(options["snapshot-hz"]), 1.0, 120.0)
+	if options.has("interp-delay"):
+		PlayerSync.interpolation_delay = clampf(float(options["interp-delay"]), 0.0, 1.0)
 
 
 ## True when running as a dedicated server.

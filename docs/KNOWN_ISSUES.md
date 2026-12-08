@@ -41,10 +41,20 @@ will be dealt with, or why it is accepted.
   not yet confirmed. Rerun `tests/run_sync_test.sh` on its own before
   suspecting a regression, and check the walkers' route is clear (B7's
   failure was a wall in their way, not load). Not looked at further in v0.2.
-- **Movement is client-authoritative.** Each player moves their own character
-  and the host does not check speed or position. Accepted: the game is for
-  friends, and it keeps movement lag-free. Host-validated interactions must
-  allow for the host seeing other players about 0.1 s in the past.
+- **Others are drawn in the past.** Movement is server-authoritative with
+  client prediction (NETWORKING.md), so your own movement is immediate, but
+  other players are drawn about 0.1 s behind the server (more on a jittery or
+  bursty connection, up to +0.4 s), and the server sees a player's inputs half
+  a round trip plus its jitter buffer late. Nothing compensates for that yet
+  (no lag compensation, by design for now): host-validated interactions keep
+  a 1 m allowance instead.
+- **A "lag switch" works a little.** A client that holds back its inputs and
+  then sends them all freezes, then hurries for up to 0.75 s to where it
+  would have been. It never gets further than real time allows. Accepted.
+- **Collisions between players are predicted with stale positions.** Your
+  machine predicts your movement against where it draws the others (in the
+  past); when you bump into someone moving, the server may disagree and your
+  view is corrected (eased over ~0.1 s). Rare in a walking game.
 - **Interactions: the host checks distance, not line of sight.** A modified
   client could pick something up through a wall within 3.4 m (reach, the
   item's size and the lag allowance). Accepted for a game among friends; add

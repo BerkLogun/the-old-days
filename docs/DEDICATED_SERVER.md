@@ -5,10 +5,9 @@ friends can meet on an always-on server (the Oracle Cloud VPS) instead of one
 of them hosting. The listen server (a player hosts from the menu) still works
 and uses the same gameplay code.
 
-Status (Phase 2 of the dedicated-server work): the server mode, its ARM64
-build and its tests exist. Movement is still client-owned and relayed by the
-server (server-authoritative movement with client prediction is Phase 3);
-Docker/Coolify deployment is Phase 6.
+Status (Phase 3 of the dedicated-server work): the server mode, its ARM64
+build and its tests exist, and movement is server-authoritative with client
+prediction (NETWORKING.md). Docker/Coolify deployment is Phase 6.
 
 ## Running it
 
@@ -104,10 +103,55 @@ slower: expect higher numbers there (not measured yet).
 | Traffic at the server, 4 players | 13.7 KB/s up, 12.3 KB/s down, ~180 packets/s each way | 18.6 KB/s up, 21.9 KB/s down, 240 / 307 packets/s |
 | Server build size | — | 64 MB (the engine; game data is ~0.5 MB) |
 
-Traffic grew because all four players are now remote, and a player's movement
+(The last row is Phase 2; Phase 3's numbers are below.) Traffic grew because all four players are now remote, and a player's movement
 synchronizer sends each update once per other peer through the server's relay
 (so traffic grows with the square of the player count). Phase 3/4 replaces this
 with the server sending one combined snapshot per player per tick.
+
+## Movement networking (Phase 3), measured
+
+Same setup as above: dedicated server on this Mac, 4 clients on the same
+machine walking in circles and smoking. Traffic is the server's ENet byte
+counters (UDP payload, no IP/UDP headers), the middle of three 10 s windows.
+CPU is the server process, of one core, over 30 s.
+
+| Configuration | Server sends | Server receives | Packets/s out / in | Server CPU |
+|---|---|---|---|---|
+| Phase 2 (client-owned movement, synchronizers) | 18.0 KB/s | 21.9 KB/s | 238 / 307 | 9 % |
+| **Phase 3 default: 60 Hz physics, 20 Hz snapshots** | **11.6 KB/s** | **7.2 KB/s** | **100 / 135** | **9.8 %** |
+| 60 Hz physics, 30 Hz snapshots | 16.7 KB/s | 7.3 KB/s | 139 / 136 | 9.8 % |
+| 60 Hz physics, 10 Hz snapshots | 6.5 KB/s | 7.3 KB/s | 61 / 135 | 9.6 % |
+| 30 Hz physics (snapshots every 2 ticks = 15 Hz) | 9.0 KB/s | 6.1 KB/s | 79 / 137 | 5.7 % |
+
+- Simulating 4 players' movement on the server costs about 45 µs per player
+  per tick (of which `move_and_slide` ~31 µs) and building/sending snapshots
+  about 150 µs per tick on average: a few percent of one core. Total CPU
+  did not change measurably from Phase 2. The VPS's cores are slower; not
+  measured there yet (Phase 5).
+- Movement quality (`tests/run_sync_test.sh`, remote players' fastest frame
+  and freezes, own prediction corrections) passed at every rate tried when
+  the drawing delay is two snapshot intervals: 20 Hz / 100 ms (default),
+  30 Hz / 67 ms, 10 Hz / 200 ms; and at 30 Hz physics. 10 Hz with the
+  default 100 ms delay fails (freezes): the delay must cover two intervals.
+- Choice: keep 60 Hz physics and 20 Hz snapshots. 30 Hz physics would save
+  about 40 % of the server's CPU and passed the tests; worth switching if the
+  VPS measurements in Phase 5 show CPU matters.
+
+Over bad connections (`tests/run_impairment_test.sh`, through
+`tests/udp_impair.py`; one-way latency / random extra delay / loss per
+direction), all checks pass, with no prediction corrections:
+
+| Profile | Result |
+|---|---|
+| 50 ms / 0-15 ms / 2 % | smooth, no catch-up frames, delay stays ~100 ms |
+| 100 ms / 0-30 ms / 5 % | passes; at most 2 catch-up frames per pair |
+| 20 ms, delivered in 200 ms bursts | smooth; drawing delay grows to ~200 ms |
+| 150 ms / 0-50 ms / 10 % (not in the suite) | passed 2 of 2 runs; ≤2 catch-up frames per pair, delay ~120-230 ms |
+
+Found and fixed on the way: ENet's packet throttle dropped up to 23 % of
+snapshots on loopback under load (now off), the snapshot timer sometimes
+sent two in a row (now whole ticks), and a fixed 3-tick server jitter
+buffer froze players on bursty connections (now adaptive).
 
 ## The VPS (inspected read-only, 2026-12-08)
 

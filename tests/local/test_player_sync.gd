@@ -1,5 +1,6 @@
 extends LocalTest
-## PlayerSync snapshot interpolation, fed with hand-made updates.
+## PlayerSync snapshot interpolation fed with hand-made snapshots; MoveInput
+## encoding; ServerInputQueue ordering, duplicates and speed limit.
 
 
 func module_name() -> String:
@@ -7,12 +8,7 @@ func module_name() -> String:
 
 
 func _feed(sync: PlayerSync, sent: float, arrived: float, position: Vector3, yaw := 0.0) -> void:
-	sync.net_time = sent
-	sync.net_position = position
-	sync.net_yaw = yaw
-	sync.net_pitch = 0.0
-	sync.net_on_floor = true
-	sync.record_snapshot(arrived)
+	sync.add_snapshot(sent, arrived, position, yaw, 0.0, true)
 
 
 func run() -> void:
@@ -55,3 +51,157 @@ func run() -> void:
 	x = sync.sample(501.3).position.x
 	check(is_equal_approx(x, 6.0) or is_equal_approx(x, 40.0), "big jumps snap instead of sliding (x=%.1f)" % x)
 	sync.queue_free()
+	_test_bursty_delivery()
+	var hz := MovementReplicator.snapshot_hz
+	var ticks := Engine.physics_ticks_per_second
+	Engine.physics_ticks_per_second = 60
+	MovementReplicator.snapshot_hz = 20.0
+	var at_20 := MovementReplicator.ticks_per_snapshot()
+	MovementReplicator.snapshot_hz = 10.0
+	var at_10 := MovementReplicator.ticks_per_snapshot()
+	Engine.physics_ticks_per_second = 30
+	MovementReplicator.snapshot_hz = 20.0
+	var slow := MovementReplicator.ticks_per_snapshot()
+	MovementReplicator.snapshot_hz = hz
+	Engine.physics_ticks_per_second = ticks
+	check(at_20 == 3 and at_10 == 6 and slow == 2,
+			"snapshots go out every whole number of ticks (60 Hz: 20/s every %d, 10/s every %d; 30 Hz: every %d)" % [at_20, at_10, slow])
+	_test_move_input()
+	_test_input_queue()
+
+
+## Snapshots sent every 50 ms of a player walking at 5 m/s, drawn every
+## 1/120 s. [param burst]: deliver them in clumps every that many seconds (as
+## Wi-Fi does) instead of as sent. Returns frames that froze or jumped in the
+## last 4 of 10 seconds, and the delay used at the end.
+func _play(burst: float, lose_every := 0) -> Dictionary:
+	var sync := PlayerSync.new()
+	add_child(sync)
+	var next := 0
+	var last_x := 0.0
+	var bad := 0
+	for frame in 1200:
+		var now := frame / 120.0
+		while next * 0.05 <= now and (burst <= 0.0 or ceilf(next * 0.05 / burst) * burst <= now):
+			# lose_every: two in a row lost every that many snapshots.
+			if lose_every <= 0 or next % lose_every > 1:
+				_feed(sync, next * 0.05, maxf(now, next * 0.05) + 0.03, Vector3(next * 0.25, 0, 0))
+			next += 1
+		if not sync.has_state():
+			continue
+		var x: float = sync.sample(now).position.x
+		var speed := (x - last_x) * 120.0
+		if frame > 720 and (speed < 0.5 or speed > 8.0):
+			bad += 1
+		last_x = x
+	var delay := sync.get_delay()
+	sync.queue_free()
+	return {"bad": bad, "delay": delay}
+
+
+func _test_bursty_delivery() -> void:
+	var steady := _play(0.0)
+	check(steady.bad == 0 and is_equal_approx(steady.delay, PlayerSync.interpolation_delay),
+			"steady delivery: smooth at the base delay (%d bad frames, %.0f ms)" % [steady.bad, steady.delay * 1000.0])
+	var bursty := _play(0.25)
+	check(bursty.bad == 0, "updates in 250 ms bursts: still smooth (%d frozen or jumping frames)" % bursty.bad)
+	var lossy := _play(0.0, 40)
+	check(lossy.bad == 0, "two snapshots in a row lost every 2 s: still smooth (%d frozen or jumping frames, %.0f ms)"
+			% [lossy.bad, lossy.delay * 1000.0])
+	check(bursty.delay >= 0.2 and bursty.delay <= PlayerSync.interpolation_delay + PlayerSync.MAX_EXTRA_DELAY,
+			"by drawing further behind (%.0f ms)" % (bursty.delay * 1000.0))
+
+
+func _test_move_input() -> void:
+	print("Movement inputs (MoveInput)")
+	var a := MoveInput.create(41, Vector2(0.3, -1.0), true, false, 2.9, -0.4)
+	var b := MoveInput.create(42, Vector2(2.0, 0.0), false, true, -3.1, 1.6)
+	check(b.move.length() <= 1.0 and b.pitch <= MoveInput.MAX_PITCH, "values are clamped")
+	var bytes := MoveInput.encode_batch([a, b])
+	check(bytes.size() == MoveInput.HEADER_BYTES + 2 * MoveInput.BYTES_PER_INPUT, "%d bytes for two inputs" % bytes.size())
+	var back := MoveInput.decode_batch(bytes)
+	var same := back.size() == 2
+	for i in back.size():
+		var want: MoveInput = [a, b][i]
+		same = same and back[i].seq == want.seq and back[i].move == want.move and back[i].jump == want.jump \
+				and back[i].sprint == want.sprint and back[i].yaw == want.yaw and back[i].pitch == want.pitch
+	check(same, "decodes to exactly the (already rounded) values the client simulated with")
+	check(absf(a.yaw - 2.9) < 0.0002 and absf(a.pitch + 0.4) < 0.0002, "rounding loses less than 0.0002 rad")
+	check(MoveInput.decode_batch(bytes.slice(0, bytes.size() - 1)).is_empty(), "truncated batch refused")
+	var big: Array[MoveInput] = []
+	for i in MoveInput.MAX_BATCH + 1:
+		big.append(MoveInput.create(i, Vector2.ZERO, false, false, 0.0, 0.0))
+	check(MoveInput.decode_batch(MoveInput.encode_batch(big)).is_empty(), "oversized batch refused")
+
+
+func _inputs(first: int, count: int) -> Array[MoveInput]:
+	var batch: Array[MoveInput] = []
+	for i in count:
+		batch.append(MoveInput.create(first + i, Vector2(0, -1), false, false, 0.0, 0.0))
+	return batch
+
+
+func _test_input_queue() -> void:
+	print("Server input queue (ServerInputQueue)")
+	var queue := ServerInputQueue.new()
+	check(queue.receive(_inputs(0, 2)) == 2, "first batch queued")
+	check(queue.take_for_tick().is_empty(), "waits until a few inputs are in hand")
+	check(queue.receive(_inputs(0, 6)) == 4, "inputs sent again are queued once (4 new of 6)")
+	var taken := queue.take_for_tick()
+	check(taken.size() == 1 and taken[0].seq == 0, "then simulates one per tick")
+	while queue.size() > 0:
+		queue.take_for_tick()
+	check(queue.take_for_tick().is_empty() and queue.buffering and queue.starved_ticks == 1,
+			"ran dry: counts it and waits for a few inputs again")
+	queue.take_for_tick()
+	check(queue.target == ServerInputQueue.JITTER_BUFFER + 2, "the buffer grows by the ticks spent waiting (%d)" % queue.target)
+	check(queue.receive(_inputs(3, 1)) == 0, "already-simulated input ignored")
+	check(queue.receive(_inputs(5000, 1)) == 0 and queue.refused == 1, "input far ahead refused")
+	_test_queue_timing()
+	# A cheating client sends 10 s of inputs within 1 s: it only gets real time.
+	var cheat := ServerInputQueue.new()
+	var simulated := 0
+	var next := 0
+	for tick in 60:
+		for burst in 10:
+			cheat.receive(_inputs(next, 1))
+			next += 1
+		simulated += cheat.take_for_tick().size()
+	check(simulated <= 60, "flooding inputs moves no faster than real time (%d ticks simulated in 60)" % simulated)
+	check(cheat.size() <= ServerInputQueue.MAX_QUEUE and cheat.overflowed > 0, "the queue stays bounded (%d waiting)" % cheat.size())
+
+
+## Simulates a client sending 2 inputs every 2 ticks for 20 s; [param burst]:
+## its packets arrive in clumps every that many ticks instead. [param hitch]:
+## nothing arrives for that many ticks at 10 s. Returns the server's ticks
+## that simulated nothing or two inputs in the last 5 s, and the delay
+## (inputs in hand) at the end.
+func _run_queue(burst: int, hitch: int) -> Dictionary:
+	var queue := ServerInputQueue.new()
+	var pending: Array[MoveInput] = []
+	var next := 0
+	var uneven := 0
+	for tick in 1200:
+		if tick % 2 == 0:
+			pending.append_array(_inputs(next, 2))
+			next += 2
+		var held := hitch > 0 and tick >= 600 and tick < 600 + hitch
+		if not held and (burst <= 1 or tick % burst == 0):
+			queue.receive(pending)
+			pending.clear()
+		var count := queue.take_for_tick().size()
+		if tick >= 900 and count != 1:
+			uneven += 1
+	return {"uneven": uneven, "delay": queue.size(), "target": queue.target}
+
+
+func _test_queue_timing() -> void:
+	var steady := _run_queue(1, 0)
+	check(steady.uneven == 0 and steady.delay <= ServerInputQueue.JITTER_BUFFER,
+			"steady arrival: one input per tick, %d in hand" % steady.delay)
+	var bursty := _run_queue(12, 0)
+	check(bursty.uneven == 0, "inputs in 200 ms bursts: settles to one per tick (%d uneven ticks in the last 5 s, %d in hand)"
+			% [bursty.uneven, bursty.delay])
+	var hitch := _run_queue(1, 30)
+	check(hitch.uneven <= 3 and hitch.delay <= ServerInputQueue.JITTER_BUFFER + 8,
+			"after a 0.5 s hitch the backlog is worked off within 10 s (%d in hand, %d uneven ticks)" % [hitch.delay, hitch.uneven])

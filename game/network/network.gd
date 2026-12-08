@@ -52,6 +52,8 @@ const CONNECT_TIMEOUT_SEC := 8.0
 const REGISTER_TIMEOUT_SEC := 5.0
 ## Unresponsive peers are dropped within this many milliseconds.
 const PEER_TIMEOUT_MS := 8000
+## ENet's throttle measuring interval (its default); see _configure_peer.
+const THROTTLE_INTERVAL_MS := 5000
 ## How long a closing connection keeps running so final messages (like the
 ## host's goodbye) are delivered before the disconnect itself.
 const CLOSE_GRACE_SEC := 0.3
@@ -249,7 +251,7 @@ func leave() -> void:
 func _on_peer_connected(peer_id: int) -> void:
 	if state != State.HOSTING:
 		return
-	_set_peer_timeout(peer_id)
+	_configure_peer(peer_id)
 	_pending_peers[peer_id] = true
 	_log("peer %d connected, waiting for join request" % peer_id)
 	get_tree().create_timer(REGISTER_TIMEOUT_SEC).timeout.connect(func() -> void:
@@ -321,7 +323,7 @@ func _reject(peer_id: int, reason: String) -> void:
 # --- Client side --------------------------------------------------------------
 
 func _on_connected_to_server() -> void:
-	_set_peer_timeout(HOST_PEER_ID)
+	_configure_peer(HOST_PEER_ID)
 	_log("connected, sending join request")
 	_request_join.rpc_id(HOST_PEER_ID, local_player_name, game_version())
 
@@ -467,12 +469,21 @@ func _kick(peer_id: int) -> void:
 		peer.disconnect_peer(peer_id)
 
 
-## Drops a silent peer after about PEER_TIMEOUT_MS instead of ENet's ~30 s default.
-## Can take longer: see "crashed player" in docs/KNOWN_ISSUES.md.
-func _set_peer_timeout(peer_id: int) -> void:
+## Per-connection ENet settings:
+## - drops a silent peer after about PEER_TIMEOUT_MS instead of ENet's ~30 s
+##   default (can take longer: see "crashed player" in docs/KNOWN_ISSUES.md);
+## - turns off ENet's packet throttle. Whenever the round trip time rises
+##   above its recent average, ENet starts discarding unreliable packets
+##   (movement inputs and snapshots) and only slowly stops again. Measured on
+##   one loaded machine: a client lost 23% of its snapshots with no real loss
+##   on the wire, and remote players stuttered. The game sends a few KB/s per
+##   player and replaces every snapshot within 50 ms, so there is nothing to
+##   gain from throttling.
+func _configure_peer(peer_id: int) -> void:
 	var peer := multiplayer.multiplayer_peer as ENetMultiplayerPeer
 	if peer == null:
 		return
 	var packet_peer := peer.get_peer(peer_id)
 	if packet_peer != null:
 		packet_peer.set_timeout(32, PEER_TIMEOUT_MS / 2, PEER_TIMEOUT_MS)
+		packet_peer.throttle_configure(THROTTLE_INTERVAL_MS, 2, 0)

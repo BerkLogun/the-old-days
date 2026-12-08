@@ -13,12 +13,12 @@ Setting up a game with friends: [PLAYING.md](PLAYING.md).
   multiplayer (SceneMultiplayer) over ENet, UDP port 7777 by default. The host
   relays clients' messages to each other (Godot's server relay), so clients
   only ever talk to the host.
-- **The host decides everything except your own movement.** The roster, who
-  exists, what everyone carries, what lies on the ground, every use of the
-  world: the host checks it and changes it, and the result replicates to
-  everyone. Movement is the exception: each player moves their own character,
-  so it never waits for a round trip (accepted for a game among friends;
-  KNOWN_ISSUES.md).
+- **The host decides everything.** The roster, who exists, where everyone is,
+  what everyone carries, what lies on the ground, every use of the world: the
+  host checks it and changes it, and the result replicates to everyone.
+  Movement too: clients send what they pressed, the server simulates it. So
+  your own movement never waits for a round trip, your machine predicts it
+  with the same rule and corrects itself if the server disagrees.
 - **Identity comes from the connection.** The host takes the sender from
   `multiplayer.get_remote_sender_id()`, never from a message's arguments, so a
   client can't act for someone else. Forged requests are refused and logged.
@@ -37,7 +37,8 @@ Setting up a game with friends: [PLAYING.md](PLAYING.md).
 |---|---|---|---|
 | Session, roster, version check | host (`Network`) | reliable RPCs in `network.gd` | sent the roster on accept |
 | Players existing | host (`PlayerSpawner`, a MultiplayerSpawner) | spawn / despawn, data `{id, name, spawn_index}` | spawned with the others |
-| A player's position, yaw, head pitch, grounded | **that player** (`PlayerSync`) | synchronizer, every 50 ms, unreliable | next update |
+| Movement input (move, jump, sprint, yaw, pitch) | that player, as a request | `MovementReplicator._submit_inputs`, 30 batches/s, each input sent 3 times, unreliable | — |
+| A player's position, yaw, head pitch, grounded | host (simulates the inputs) | one snapshot per client, 20/s, unreliable (`MovementReplicator`) | next snapshot |
 | What a player carries (`ItemHolder.net_state`) | host | `ItemsSync` synchronizer, on change, reliable; also in the spawn | included in the spawn |
 | Item actions (light, sip, drop…) | host | request: `ItemHolder._request` (owner → host); result: `_play` event to all + new state | state only (events are one-shot) |
 | Dropped items | host (`DroppedItemSpawner`) | spawn with `{id, item, state, from, to, yaw}`; removal = despawn | spawned with the others (max 48) |
@@ -57,13 +58,46 @@ roster and free its player node, which despawns it everywhere. The host
 leaving sends `_host_closing` first; clients return to the menu with "The host
 closed the game." Connections stay open 0.3 s after a goodbye so it arrives.
 
-**Movement.** The owner's `Player` writes `PlayerSync.capture(...)` every
-physics tick; the synchronizer sends the latest values 20 times a second with
-the sender's clock time. Receivers keep a short buffer and draw the player
-100 ms in the past, blending between the two updates around that moment, so
-a lost or late update is skipped over smoothly. A jump of more than 5 m is a
-teleport (no blending). Remote animation comes from the measured speed, so it
-always matches the motion.
+**Movement** (server-authoritative, with client prediction).
+
+- *Inputs.* Each physics tick the local `Player` turns `PlayerInput` into a
+  numbered `MoveInput` (move direction, jump, sprint, yaw, pitch), rounded to
+  what the wire carries (7 bytes) so client and server simulate exactly the
+  same values. 30 times a second it sends the last 6 inputs
+  (`MovementReplicator._submit_inputs`, unreliable): each input travels in
+  three packets, so a lost packet costs nothing.
+- *Server.* `ServerInputQueue` keeps each player's inputs in order, once, and
+  the server simulates one per tick with `Player._step`, the same rule the
+  client used. It holds a few in hand as a jitter buffer (3 ticks to start;
+  it grows by every tick it ran dry, up to 18, and shrinks after 5 calm
+  seconds). Spare inputs are worked off gently (one extra every 8 ticks) or
+  two per tick after a long hitch. A client can't move faster by sending more:
+  each input costs a tick of credit, earned one per tick.
+- *Snapshots.* Every 3rd tick (20/s at 60 Hz) the server sends each client
+  one packet: the server time; that client's own state (the last input
+  simulated, position, velocity, grounded); and every other player's
+  position, yaw, pitch and grounded. 114 bytes with 4 players.
+- *Prediction and reconciliation.* The client moves its own player at once
+  and remembers each input and the result. When a snapshot says "after input
+  N you were here", it compares with what it predicted for N; if they differ
+  (more than 1 cm), it takes the server's state and replays the inputs the
+  server hasn't simulated yet. The camera eases out the difference over about
+  0.1 s instead of jumping. In the tests this almost never happens: the
+  movement rule is deterministic and the server runs the same inputs.
+- *Everyone else* (`PlayerSync`). Snapshots are buffered with the server's
+  time and drawn 100 ms in the past, blending between the two around that
+  moment; the clock offset is estimated from the fastest deliveries. If
+  snapshots arrive late, in bursts (Wi-Fi), or with some lost, the delay grows
+  to cover what it saw (up to +400 ms) and shrinks again slowly. More than
+  5 m between two snapshots is a teleport. Remote animation comes from the
+  drawn speed. A listen host draws others the same way, from its own
+  simulation, so it sees the same smooth (slightly delayed) motion.
+- *Clock.* The server's time advances by physics ticks and is steered towards
+  real time, so clients' estimates don't drift when the server's physics runs
+  late.
+- *ENet's packet throttle is off* (`Network._configure_peer`): it discards
+  unreliable packets whenever round-trip time rises, which on a loaded
+  machine dropped 23% of snapshots with nothing lost on the wire.
 
 **Items.** `ItemHolder.request(action, item)` → host `_handle_request`: sender
 must be the holder's owner, `check()` must pass → state changes → `_play(item,
@@ -111,9 +145,9 @@ everywhere; prefer state that replicates over messages that must all arrive.
   `persist_id`, `get_state()` / `apply_state()`, and the host sending the
   states of all such objects to a newcomer after accept. Built with the first
   door, which tests it.
-- **Vehicles.** Will follow the player pattern: whoever drives owns the
-  vehicle's movement (`set_multiplayer_authority` on entering), others
-  interpolate it like a player; entering and leaving go through the host as
+- **Vehicles.** Will follow the player pattern: the driver's inputs go to the
+  server, which simulates the vehicle; the driver predicts it, others
+  interpolate it from snapshots. Entering and leaving go through the host as
   interactions. The driver's `PlayerInput` is switched off and the vehicle
   reads its own intent.
 - **Voice chat.** Its own unreliable channel, captured audio per player,
@@ -127,6 +161,8 @@ everywhere; prefer state that replicates over messages that must all arrive.
 
 `tests/run_multiplayer_test.sh` (joining, leaving, crashes, full game, wrong
 version), `run_sync_test.sh` (movement and animation as seen by others),
+`run_impairment_test.sh` (the same over latency, jitter, loss and Wi-Fi-style
+bursts, through `tests/udp_impair.py`),
 `run_social_test.sh` (items, dropping, picking up, a late joiner),
 `run_lan_test.sh` (4 players on the LAN address). `tests/run_all.sh` runs them
 all with the local tests; they start real game processes headless.

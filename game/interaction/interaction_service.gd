@@ -11,8 +11,9 @@ extends Node
 
 ## How far a player can reach, from the eyes, in metres.
 const REACH := 2.0
-## The host sees other players about 0.1 s in the past (PlayerSync), so it
-## allows some extra distance: about 0.15 s of sprinting.
+## The server is a little behind the asking player's own (predicted) view of
+## where they stand: half a round trip plus its input buffer. Allow some extra
+## distance for that: about 0.15 s of sprinting.
 const LAG_TOLERANCE := 1.0
 ## The aiming ray stops at a thing's surface, but distances are measured to
 ## its centre: allow for its size.

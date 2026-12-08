@@ -10,6 +10,11 @@
 #   - motion was smooth: at most 2 catch-up frames (>8 m/s), almost no freezes
 #   - WALK, RUN and AIR animation states were shown
 #   - final position matches the player's own final position (within 5 cm)
+#
+# IMPAIR="--latency=50 --jitter=15 --loss=2" tests/run_sync_test.sh
+#   sends Alice's and Cem's traffic through tests/udp_impair.py with those
+#   settings (see there), to check the same things over a bad connection.
+# EXTRA_ARGS="--physics-hz=30" passes options to all three games (benchmarks).
 set -u
 . "$(dirname "$0")/log_errors.sh"
 
@@ -24,18 +29,31 @@ start() { # name, args...
 	local name=$1
 	shift
 	"$GODOT" --headless --path "$PROJECT" res://tests/sync_probe.tscn \
-		-- --name="$name" --port=$PORT --probe-players=3 --quit-after-seconds=40 "$@" >"$LOGS/$name.log" 2>&1 &
+		-- --name="$name" --port=$PORT --probe-players=3 --quit-after-seconds=40 ${EXTRA_ARGS:-} "$@" >"$LOGS/$name.log" 2>&1 &
 	PIDS+=($!)
 }
-cleanup() { kill -9 "${PIDS[@]}" 2>/dev/null; }
+PROXY_PID=""
+cleanup() { kill -9 "${PIDS[@]}" 2>/dev/null; [ -n "$PROXY_PID" ] && kill -9 "$PROXY_PID" 2>/dev/null; }
 trap cleanup EXIT
 
 echo "Logs: $LOGS"
 start Host --host --probe-walk
+JOIN_PORT=$PORT
+if [ -n "${IMPAIR:-}" ]; then
+	JOIN_PORT=$((PORT + 1))
+	# shellcheck disable=SC2086
+	python3 "$PROJECT/tests/udp_impair.py" --listen=$JOIN_PORT --target=$PORT $IMPAIR >"$LOGS/impair.log" 2>&1 &
+	PROXY_PID=$!
+	echo "Clients connect through udp_impair.py $IMPAIR"
+fi
 sleep 2
-start Alice --join=127.0.0.1 --probe-walk
-start Cem --join=127.0.0.1
+start Alice --join=127.0.0.1 --probe-walk --port=$JOIN_PORT
+start Cem --join=127.0.0.1 --port=$JOIN_PORT
 for pid in "${PIDS[@]}"; do wait "$pid"; done
+if [ -n "$PROXY_PID" ]; then
+	kill -TERM "$PROXY_PID"; wait "$PROXY_PID" 2>/dev/null; PROXY_PID=""
+	sed 's/^/  /' "$LOGS/impair.log"
+fi
 
 ok() { echo "  [ok] $1"; }
 fail() { echo "  [FAIL] $1"; FAILURES=$((FAILURES + 1)); }
@@ -75,6 +93,9 @@ check_pair() { # observer, walker-name, walker-id
 		d = sqrt((p[1]-q[1])^2 + (p[2]-q[2])^2 + (p[3]-q[3])^2); printf "%.3f", d; exit !(d < 0.05) }' >"$LOGS/d"
 	[ $? -eq 0 ] && ok "ends where $2 really is ($(cat "$LOGS/d") m off)" || fail "ends $(cat "$LOGS/d") m from where $2 really is"
 }
+
+echo "Alice's own movement (predicted, corrected by the server)"
+echo "  $(grep -h '^\[Probe prediction\]' "$LOGS/Alice.log")"
 
 check_pair Host Alice "$ALICE_ID"
 check_pair Alice Host "$HOST_ID"

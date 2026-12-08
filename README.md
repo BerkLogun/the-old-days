@@ -20,10 +20,12 @@ port forwarding, CGNAT and the Tailscale / ZeroTier route.
 - Disconnects: leaving, crashing (dropped within ~8 s), a full game ("The game is full"),
   a wrong version, and the host closing the game ("The host closed the game.") all return
   players to the menu with a message; the host keeps running when clients leave.
-- Movement sync: each player owns their own movement and sends position, facing, head
-  pitch and grounded state 20 times a second (`PlayerSync`, a MultiplayerSynchronizer).
-  Everyone else draws them 100 ms in the past, blending between updates, so remote
-  players move smoothly; the host relays clients to each other.
+- Movement: server-authoritative with client prediction. Clients send numbered inputs
+  (30 batches a second, each input three times); the server simulates them with the same
+  rule and sends each client one snapshot 20 times a second; your own movement is
+  predicted and corrected if the server disagrees, everyone else is drawn ~100 ms in the
+  past, blending between snapshots (longer on a jittery connection) (`MovementReplicator`,
+  `ServerInputQueue`, `PlayerSync`; docs/NETWORKING.md).
 - Character from Blender (`Character_Player_Base`): a young man in a T-shirt and jeans,
   skinned to a humanoid Skeleton3D. `PlayerAnimator` poses the bones in code from actual
   movement: walk / run cycles with knee bend, jump, head and neck follow the look pitch,
@@ -110,11 +112,15 @@ port forwarding, CGNAT and the Tailscale / ZeroTier route.
 # Multi-instance connection test (5 real processes, about a minute)
 tests/run_multiplayer_test.sh
 
-# The whole suite: the local test and the five network tests here (about 5 minutes)
+# The whole suite: the local test and the six network tests here (about 5 minutes)
 tests/run_all.sh
 
-# Movement / animation sync test (3 real processes, about 40 s)
+# Movement / animation sync test (3 real processes, about 20 s)
 tests/run_sync_test.sh
+
+# The same over bad connections: ~100 ms and ~200 ms round trip with jitter and 2% / 5%
+# loss, and Wi-Fi-style bursts, through tests/udp_impair.py (about a minute)
+tests/run_impairment_test.sh
 
 # Smoking / drinking / dropping / picking up (4 real processes incl. a late joiner, about 40 s)
 tests/run_social_test.sh
@@ -206,7 +212,7 @@ does, e.g. "Pick up the beer"), `interaction_check(player)` ("" or why not) and
 |---|---|
 | `game/` | The game, one folder per feature; each scene sits next to its script |
 | `game/core/` | App root (`main.tscn`): low-res 3D viewport + UI layer, menu/world switching, Esc menu; `Settings` autoload (saved preferences); `RenderProfile` (how the game looks on screen) |
-| `game/network/` | `Network` autoload (sessions, roster), `PlayerSpawner`, `PlayerSync` |
+| `game/network/` | `Network` autoload (sessions, roster), `PlayerSpawner`, `MovementReplicator` (inputs up, snapshots down), `ServerInputQueue`, `PlayerSync` (snapshot interpolation) |
 | `game/server/` | `DedicatedServer`: configuration, frame pacing, metrics and stop file of the headless dedicated server |
 | `game/player/` | Player (CharacterBody3D): character model, first-person hands, items, sync; `PlayerInput` (the only reader of keys and mouse for gameplay: intent, mouse capture); `PlayerAnimator` (poses the skeleton) |
 | `game/items/` | `ItemDefinition` (an item's rules, one `.tres` each) + `ItemCatalog`; `ItemHolder` (host-validated carried items and actions); `ItemModel` (base of item scenes); `FirstPersonItems` / `ThirdPersonItems` (from `HeldItemPresenter`); `DroppedItem` + spawner |
