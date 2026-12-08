@@ -39,7 +39,7 @@ Setting up a game with friends: [PLAYING.md](PLAYING.md).
 | Players existing | host (`PlayerSpawner`, a MultiplayerSpawner) | spawn / despawn, data `{id, name, spawn_index}` | spawned with the others |
 | Movement input (move, jump, sprint, yaw, pitch) | that player, as a request | `MovementReplicator._submit_inputs`, 30 batches/s, each input sent 3 times, unreliable | — |
 | A player's position, yaw, head pitch, grounded | host (simulates the inputs) | one snapshot per client, 20/s, unreliable (`MovementReplicator`) | next snapshot |
-| What a player carries (`ItemHolder.net_state`) | host | `ItemsSync` synchronizer, on change, reliable; also in the spawn | included in the spawn |
+| What a player carries (`ItemHolder.net_state`) | host | `ItemsSync` synchronizer of its compact form `net_bytes` (16 bytes for three items), on change, reliable; also in the spawn | included in the spawn |
 | Item actions (light, sip, drop…) | host | request: `ItemHolder._request` (owner → host); result: `_play` event to all + new state | state only (events are one-shot) |
 | Dropped items | host (`DroppedItemSpawner`) | spawn with `{id, item, state, from, to, yaw}`; removal = despawn | spawned with the others (max 48) |
 | Using a world object | host (`InteractionService`) | request: `_request(path)` (any → host); the object's own replicated state changes | through that state |
@@ -62,10 +62,12 @@ closed the game." Connections stay open 0.3 s after a goodbye so it arrives.
 
 - *Inputs.* Each physics tick the local `Player` turns `PlayerInput` into a
   numbered `MoveInput` (move direction, jump, sprint, yaw, pitch), rounded to
-  what the wire carries (7 bytes) so client and server simulate exactly the
-  same values. 30 times a second it sends the last 6 inputs
+  what the wire carries so client and server simulate exactly the same
+  values. 30 times a second it sends the last 6 inputs
   (`MovementReplicator._submit_inputs`, unreliable): each input travels in
-  three packets, so a lost packet costs nothing.
+  three packets, so a lost packet costs nothing. In a batch, an input only
+  carries the values that differ from the one before (17 bytes walking
+  straight, 27 turning, instead of 47).
 - *Server.* `ServerInputQueue` keeps each player's inputs in order, once, and
   the server simulates one per tick with `Player._step`, the same rule the
   client used. It holds a few in hand as a jitter buffer (3 ticks to start;
@@ -74,9 +76,13 @@ closed the game." Connections stay open 0.3 s after a goodbye so it arrives.
   two per tick after a long hitch. A client can't move faster by sending more:
   each input costs a tick of credit, earned one per tick.
 - *Snapshots.* Every 3rd tick (20/s at 60 Hz) the server sends each client
-  one packet: the server time; that client's own state (the last input
-  simulated, position, velocity, grounded); and every other player's
-  position, yaw, pitch and grounded. 114 bytes with 4 players.
+  one packet: the server time (ms); that client's own state, exact (the last
+  input simulated, position, velocity, grounded); and the other players who
+  moved recently: position to 1 cm, yaw, head pitch, grounded (14 bytes
+  each). Someone standing still is left out (the client keeps them where
+  they were), except in a full snapshot once a second and the first ones a
+  new client gets. 77 bytes with 4 players walking, 35 standing (was 114).
+  Format in `movement_replicator.gd`; positions must stay within +-327 m.
 - *Prediction and reconciliation.* The client moves its own player at once
   and remembers each input and the result. When a snapshot says "after input
   N you were here", it compares with what it predicted for N; if they differ
@@ -98,6 +104,16 @@ closed the game." Connections stay open 0.3 s after a goodbye so it arrives.
 - *ENet's packet throttle is off* (`Network._configure_peer`): it discards
   unreliable packets whenever round-trip time rises, which on a loaded
   machine dropped 23% of snapshots with nothing lost on the wire.
+- *Own channel.* Inputs and snapshots use ENet channel 1
+  (`Network.CHANNEL_MOVEMENT`; voice chat gets 2): unreliable ordered
+  messages drop anything older than the newest on their channel, so streams
+  must not share one. Reliable messages are separate already.
+
+**Limits.** The server caps what each client may ask for (`RateLimiter`,
+token buckets per peer, refusals logged at most every 5 s): input batches
+60/s (burst 30; the game sends 30), item requests and interactions 8/s each.
+Malformed input batches and item states are refused whole. Far above
+normal play; they only stop a flood.
 
 **Items.** `ItemHolder.request(action, item)` → host `_handle_request`: sender
 must be the holder's owner, `check()` must pass → state changes → `_play(item,

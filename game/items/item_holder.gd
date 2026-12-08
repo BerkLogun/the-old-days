@@ -29,16 +29,31 @@ enum Action { EQUIP, USE, DROP }
 ## Items a new player carries.
 @export var starting_items: Array[ItemDefinition] = []
 
-## Replicated from the host (ItemsSync in player.tscn). One property, so a
+## What the player carries, kept in step on every machine. One value, so a
 ## change always arrives whole:
 ##   carried:  Array of { "item": StringName id, "state": Dictionary }
 ##   equipped: index into carried, -1 for an empty hand
-## Change it only on the host, and only by assigning a new Dictionary
-## (see _commit): the synchronizer does not notice changes made in place.
+## Change it only on the host, and only by assigning a new Dictionary: the
+## change is noticed by assignment, not by edits made in place.
 var net_state := {"carried": [], "equipped": -1}:
 	set(value):
 		net_state = value
+		_encoding = true
+		net_bytes = encode_state(value)
+		_encoding = false
 		state_changed.emit()
+
+## net_state as it travels (ItemsSync in player.tscn replicates this, not the
+## Dictionary): see encode_state. Set by the synchronizer on other machines.
+var net_bytes := PackedByteArray():
+	set(value):
+		if value == net_bytes:
+			return
+		net_bytes = value
+		if not _encoding:
+			net_state = decode_state(value)
+
+var _encoding := false
 
 ## Host only: when the current action finishes.
 var _busy_until_ms := 0
@@ -50,6 +65,79 @@ func _ready() -> void:
 		for item in starting_items:
 			carried.append({"item": item.id, "state": item.initial_state()})
 		net_state = {"carried": carried, "equipped": -1}
+
+
+## [param state] (a net_state) as bytes: u8 equipped + 1, u8 item count, and
+## per item: u8 catalog index, u8 value count, then the state's values as s16
+## in the order of the definition's initial_state(). A cigarette, lighter and
+## beer: 16 bytes (Godot's own encoding of the Dictionary: 332). A state
+## that doesn't fit (a value that isn't a small int or bool, an unknown item
+## or key) falls back to Godot's encoding after a 0xFF byte.
+static func encode_state(state: Dictionary) -> PackedByteArray:
+	var bytes := PackedByteArray()
+	var carried: Array = state.get("carried", [])
+	bytes.append(int(state.get("equipped", -1)) + 1)
+	bytes.append(carried.size())
+	for entry: Dictionary in carried:
+		var index := ItemCatalog.index_of(entry.item)
+		var item := ItemCatalog.at(index)
+		var values: Dictionary = entry.state
+		var keys: Array = item.initial_state().keys() if item != null else []
+		if index < 0 or index > 254 or keys.size() != values.size() or carried.size() > 255:
+			return _fallback(state)
+		bytes.append(index)
+		bytes.append(keys.size())
+		for key: Variant in keys:
+			if not values.has(key):
+				return _fallback(state)
+			var value: Variant = values[key]
+			if typeof(value) == TYPE_BOOL:
+				value = int(value)
+			if typeof(value) != TYPE_INT or value < -32768 or value > 32767:
+				return _fallback(state)
+			bytes.resize(bytes.size() + 2)
+			bytes.encode_s16(bytes.size() - 2, value)
+	return bytes
+
+
+## The net_state in [param bytes] (see encode_state); empty pockets if they
+## don't make sense.
+static func decode_state(bytes: PackedByteArray) -> Dictionary:
+	var empty := {"carried": [], "equipped": -1}
+	if bytes.size() >= 1 and bytes[0] == 0xFF:
+		var decoded: Variant = bytes_to_var(bytes.slice(1))
+		return decoded if decoded is Dictionary else empty
+	if bytes.size() < 2:
+		return empty
+	var carried := []
+	var at := 2
+	for i in bytes[1]:
+		if at + 2 > bytes.size():
+			return empty
+		var item := ItemCatalog.at(bytes[at])
+		var count := bytes[at + 1]
+		at += 2
+		if item == null or at + count * 2 > bytes.size():
+			return empty
+		var initial := item.initial_state()
+		if initial.size() != count:
+			return empty
+		var values := {}
+		for key: Variant in initial.keys():
+			var value := bytes.decode_s16(at)
+			values[key] = bool(value) if typeof(initial[key]) == TYPE_BOOL else value
+			at += 2
+		carried.append({"item": item.id, "state": values})
+	var equipped := bytes[0] - 1
+	if at != bytes.size() or equipped >= carried.size():
+		return empty
+	return {"carried": carried, "equipped": equipped}
+
+
+static func _fallback(state: Dictionary) -> PackedByteArray:
+	var bytes := PackedByteArray([0xFF])
+	bytes.append_array(var_to_bytes(state))
+	return bytes
 
 
 ## The player this belongs to.
@@ -173,9 +261,14 @@ func use_verb() -> String:
 
 # --- Host side ----------------------------------------------------------------
 
+## Item requests per player: the game sends at most a few a second (actions
+## take seconds); shared by all holders, keyed by the sender.
+static var _limiter := RateLimiter.new("item requests", 8.0, 8.0)
+
+
 @rpc("any_peer", "call_remote", "reliable")
 func _request(action: int, item_id: StringName) -> void:
-	if multiplayer.is_server():
+	if multiplayer.is_server() and _limiter.allow(multiplayer.get_remote_sender_id()):
 		_handle_request(multiplayer.get_remote_sender_id(), action, item_id)
 
 

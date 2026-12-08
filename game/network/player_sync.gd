@@ -97,6 +97,15 @@ func sample(now := _now()) -> Dictionary:
 	}
 
 
+## Like add_snapshot with the same state as the newest one: the sender said
+## nothing changed up to [param sent]. Nothing to repeat before the first.
+func repeat_last(sent: float, now: float) -> void:
+	if _snapshots.is_empty():
+		return
+	var last: Dictionary = _snapshots.back()
+	add_snapshot(sent, now, last.position, last.yaw, last.pitch, last.on_floor)
+
+
 ## Stores a snapshot taken at server time [param sent] that arrived at local
 ## time [param now] (seconds).
 func add_snapshot(sent: float, now: float, position: Vector3, yaw: float, pitch: float,

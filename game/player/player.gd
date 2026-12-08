@@ -282,6 +282,13 @@ func receive_snapshot(time: float, position: Vector3, yaw: float, pitch: float, 
 		_sync.add_snapshot(time, PlayerSync._now(), position, yaw, pitch, on_floor)
 
 
+## Client, remote player: the server says nothing changed up to server time
+## [param time] (the player wasn't listed in that snapshot).
+func hold_snapshot(time: float) -> void:
+	if not _is_local and not multiplayer.is_server():
+		_sync.repeat_last(time, PlayerSync._now())
+
+
 ## Listen host, someone else's player: records the simulated state at server
 ## time [param time] (once per physics tick, by the MovementReplicator) for
 ## drawing it smoothly.

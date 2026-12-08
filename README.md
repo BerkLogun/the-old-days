@@ -26,6 +26,10 @@ port forwarding, CGNAT and the Tailscale / ZeroTier route.
   predicted and corrected if the server disagrees, everyone else is drawn ~100 ms in the
   past, blending between snapshots (longer on a jittery connection) (`MovementReplicator`,
   `ServerInputQueue`, `PlayerSync`; docs/NETWORKING.md).
+- Compact replication: snapshots list only players who moved, positions to 1 cm; inputs
+  and carried items travel as small byte arrays; movement has its own ENet channel; the
+  server rate-limits each client's requests (`RateLimiter`). About 2 KB/s per player at
+  the server while walking, 1 KB/s standing (docs/DEDICATED_SERVER.md).
 - Character from Blender (`Character_Player_Base`): a young man in a T-shirt and jeans,
   skinned to a humanoid Skeleton3D. `PlayerAnimator` poses the bones in code from actual
   movement: walk / run cycles with knee bend, jump, head and neck follow the look pitch,
@@ -212,7 +216,7 @@ does, e.g. "Pick up the beer"), `interaction_check(player)` ("" or why not) and
 |---|---|
 | `game/` | The game, one folder per feature; each scene sits next to its script |
 | `game/core/` | App root (`main.tscn`): low-res 3D viewport + UI layer, menu/world switching, Esc menu; `Settings` autoload (saved preferences); `RenderProfile` (how the game looks on screen) |
-| `game/network/` | `Network` autoload (sessions, roster), `PlayerSpawner`, `MovementReplicator` (inputs up, snapshots down), `ServerInputQueue`, `PlayerSync` (snapshot interpolation) |
+| `game/network/` | `Network` autoload (sessions, roster), `PlayerSpawner`, `MovementReplicator` (inputs up, snapshots down), `ServerInputQueue`, `PlayerSync` (snapshot interpolation), `RateLimiter` |
 | `game/server/` | `DedicatedServer`: configuration, frame pacing, metrics and stop file of the headless dedicated server |
 | `game/player/` | Player (CharacterBody3D): character model, first-person hands, items, sync; `PlayerInput` (the only reader of keys and mouse for gameplay: intent, mouse capture); `PlayerAnimator` (poses the skeleton) |
 | `game/items/` | `ItemDefinition` (an item's rules, one `.tres` each) + `ItemCatalog`; `ItemHolder` (host-validated carried items and actions); `ItemModel` (base of item scenes); `FirstPersonItems` / `ThirdPersonItems` (from `HeldItemPresenter`); `DroppedItem` + spawner |

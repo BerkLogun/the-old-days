@@ -17,6 +17,7 @@ func _count_exhales(world: Node) -> int:
 func run() -> void:
 	print("Items (cigarette, lighter, beer)")
 	_test_catalog()
+	_test_state_encoding()
 	var main := await start_hosting()
 	var world := main.get_world()
 	var player := world.get_node("Players").get_child(0) as Player
@@ -170,3 +171,33 @@ func _test_catalog() -> void:
 		for marker_name: String in markers[item_id]:
 			check(model.find_child(marker_name) is Marker3D, "%s has a \"%s\" marker" % [item_id, marker_name])
 		model.free()
+
+
+func _test_state_encoding() -> void:
+	var state := {"carried": [
+		{"item": CIGARETTE, "state": {"lit": true, "drags_left": 7}},
+		{"item": &"lighter", "state": {}},
+		{"item": BEER, "state": {"open": true, "sips_left": 5}},
+	], "equipped": 0}
+	var bytes := ItemHolder.encode_state(state)
+	check(bytes.size() <= 20 and bytes[0] != 0xFF,
+			"carried items travel compactly (%d bytes; Godot's own encoding: %d)" % [bytes.size(), var_to_bytes(state).size()])
+	var back := ItemHolder.decode_state(bytes)
+	check(back == state and typeof(back.carried[0].state.lit) == TYPE_BOOL, "and decode to the same state, types included")
+	check(ItemHolder.decode_state(ItemHolder.encode_state({"carried": [], "equipped": -1})) == {"carried": [], "equipped": -1},
+			"empty pockets survive the trip")
+	var odd := {"carried": [{"item": BEER, "state": {"open": true, "sips_left": 5, "label": "x"}}], "equipped": -1}
+	var odd_bytes := ItemHolder.encode_state(odd)
+	check(odd_bytes[0] == 0xFF and ItemHolder.decode_state(odd_bytes) == odd, "a state that doesn't fit still travels (fallback)")
+	var junk_ok := true
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
+	for trial in 200:
+		var junk := PackedByteArray()
+		junk.resize(rng.randi_range(0, 24))
+		for i in junk.size():
+			junk[i] = rng.randi_range(0, 254)
+		var decoded := ItemHolder.decode_state(junk)
+		junk_ok = junk_ok and decoded.has("carried") and decoded.has("equipped") \
+				and int(decoded.equipped) < decoded.carried.size()
+	check(junk_ok, "garbage decodes to a valid (possibly empty) state, never a crash")

@@ -94,6 +94,16 @@ check_pair() { # observer, walker-name, walker-id
 	[ $? -eq 0 ] && ok "ends where $2 really is ($(cat "$LOGS/d") m off)" || fail "ends $(cat "$LOGS/d") m from where $2 really is"
 }
 
+inputs_field() { grep -h '^\[Probe inputs\]' "$LOGS/$1.log" | sed -E "s/.* $2=([0-9]+).*/\1/"; }
+SENT=$(( $(inputs_field Alice sent) + $(inputs_field Cem sent) ))
+RECEIVED=$(inputs_field Host received)
+echo "Input batches: $SENT sent by the clients, $RECEIVED received by the host"
+if [ -z "${IMPAIR:-}" ]; then
+	# Nothing is lost on this machine's loopback: a gap means something drops
+	# packets (it once was a wrong ENet channel count).
+	awk -v s="$SENT" -v r="$RECEIVED" 'BEGIN { exit !(r >= s * 0.98) }' && ok "all arrived" \
+		|| fail "only $RECEIVED of $SENT input batches arrived over loopback"
+fi
 echo "Alice's own movement (predicted, corrected by the server)"
 echo "  $(grep -h '^\[Probe prediction\]' "$LOGS/Alice.log")"
 

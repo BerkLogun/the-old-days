@@ -119,6 +119,15 @@ func _run_script() -> void:
 	print("[Probe net] real_s=%.2f server_time=%.2f snapshots_sent=%d snapshots_received=%d physics_hz=%d" % [
 			Time.get_ticks_msec() / 1000.0, movement.server_time, movement.snapshots_sent,
 			movement.snapshots_received, Engine.physics_ticks_per_second])
+	print("[Probe inputs] sent=%d received=%d refused=%d" % [movement.batches_sent, movement.batches_received,
+			movement.batches_refused])
+	if multiplayer.is_server():
+		for player in _players().get_children():
+			var queue: ServerInputQueue = player.get("_inputs")
+			if player is Player and not player.is_local():
+				print("[Probe queue] peer=%s processed=%d received=%d starved_ticks=%d target=%d overflowed=%d refused=%d waiting=%d" % [
+						player.name, queue.last_processed, queue.last_received, queue.starved_ticks, queue.target,
+						queue.overflowed, queue.refused, queue.size()])
 	for peer in _stats:
 		var s: Dictionary = _stats[peer]
 		var player := _players().get_node_or_null(peer) as Player

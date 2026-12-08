@@ -48,9 +48,13 @@ func check(player: Player, interactable: Interactable, reach: float) -> String:
 	return interactable.check(player)
 
 
+## Interaction requests per player (a key press each; far fewer in play).
+var _limiter := RateLimiter.new("interaction requests", 8.0, 8.0)
+
+
 @rpc("any_peer", "call_remote", "reliable")
 func _request(path: NodePath) -> void:
-	if multiplayer.is_server():
+	if multiplayer.is_server() and _limiter.allow(multiplayer.get_remote_sender_id()):
 		_handle_request(multiplayer.get_remote_sender_id(), path)
 
 

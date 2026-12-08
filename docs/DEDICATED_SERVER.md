@@ -5,7 +5,7 @@ friends can meet on an always-on server (the Oracle Cloud VPS) instead of one
 of them hosting. The listen server (a player hosts from the menu) still works
 and uses the same gameplay code.
 
-Status (Phase 3 of the dedicated-server work): the server mode, its ARM64
+Status (Phase 4 of the dedicated-server work): the server mode, its ARM64
 build and its tests exist, and movement is server-authoritative with client
 prediction (NETWORKING.md). Docker/Coolify deployment is Phase 6.
 
@@ -152,6 +152,45 @@ Found and fixed on the way: ENet's packet throttle dropped up to 23 % of
 snapshots on loopback under load (now off), the snapshot timer sometimes
 sent two in a row (now whole ticks), and a fixed 3-tick server jitter
 buffer froze players on bursty connections (now adaptive).
+
+## Replication (Phase 4), measured
+
+Same setup; the server's ENet counters, middle 10 s window. "Walking": the
+clients walk in circles and smoke; "standing": they stand and smoke.
+
+| 4 players | Phase 3 sent / received | Phase 4 sent / received |
+|---|---|---|
+| Walking | 11.6 / 7.0 KB/s | **7.6 / 4.9 KB/s** (-34 % / -29 %) |
+| Standing | 11.6 / 7.1 KB/s | **4.4 / 3.8 KB/s** (-62 % / -47 %) |
+
+Where it came from (payload per message):
+- Snapshot: 114 → 77 bytes walking, 35 standing (16-bit positions to 1 cm,
+  16-bit yaw, 8-bit head pitch, 32-bit time; players who haven't moved for
+  4 snapshots left out except once a second).
+- Input batch: 47 → 17-27 bytes (values that repeat the previous input left
+  out).
+- Item state: 332 → 16 bytes per change (catalog index and the state's
+  values, instead of Godot's Dictionary encoding with its key strings),
+  sent to every other player on each light, drag, sip.
+- Headers (ENet + Godot's RPC) are ~13 bytes per packet; packets per second
+  did not change (100 out, 135 in): 20 snapshots/s and 30 input batches/s
+  per player. Fewer would add delay.
+
+ENet compression, both ends (`--compression=`, benchmarking only), walking:
+
+| Mode | Sent | Received | Server CPU |
+|---|---|---|---|
+| none | 7.6 KB/s | 4.9 KB/s | 6.7-7.3 % |
+| range coder | 6.9 KB/s (-9 %) | 4.7 KB/s (-5 %) | 7.1-7.2 % |
+| FastLZ / zlib / Zstandard | 7.6 KB/s (0-1 %) | 4.8-4.9 KB/s | 7.2-7.8 % |
+
+Kept off. The packets are small and already compact, so the dictionary
+coders find nothing; the range coder saves 0.7 KB/s, and costs the "wrong
+version" message: compression must match on both ends before the version
+check can even be read, so an older client would just time out.
+
+CPU figures on this Mac vary by +-1.5 points between identical runs (the
+Mac runs other apps); differences smaller than that are not real.
 
 ## The VPS (inspected read-only, 2026-12-08)
 

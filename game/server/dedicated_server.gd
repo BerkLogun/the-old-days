@@ -39,6 +39,8 @@ var config := {}
 
 var _physics_rate := 60
 var _metrics_started_ms := 0
+## Movement counters at the last metrics line (they only grow).
+var _last_movement := {"snapshot_bytes": 0, "input_bytes": 0, "snapshots": 0, "batches": 0}
 
 
 ## True if this process should run as a dedicated server.
@@ -162,7 +164,24 @@ func _print_metrics() -> void:
 			host.pop_statistic(ENetConnection.HOST_TOTAL_RECEIVED_DATA) / seconds,
 			host.pop_statistic(ENetConnection.HOST_TOTAL_SENT_PACKETS) / seconds,
 			host.pop_statistic(ENetConnection.HOST_TOTAL_RECEIVED_PACKETS) / seconds]
+	var movement := _movement()
+	if movement != null:
+		# Payload only: what the movement messages themselves weigh, to tell
+		# them apart from headers and everything else in the totals above.
+		line += " snapshot_payload_Bps=%d input_payload_Bps=%d snapshots_ps=%.1f batches_ps=%.1f" % [
+			(movement.snapshot_bytes_sent - _last_movement.snapshot_bytes) / seconds,
+			(movement.input_bytes_received - _last_movement.input_bytes) / seconds,
+			(movement.snapshots_sent - _last_movement.snapshots) / seconds,
+			(movement.batches_received - _last_movement.batches) / seconds]
+		_last_movement = {"snapshot_bytes": movement.snapshot_bytes_sent,
+				"input_bytes": movement.input_bytes_received, "snapshots": movement.snapshots_sent,
+				"batches": movement.batches_received}
 	_log(line)
+
+
+func _movement() -> MovementReplicator:
+	var world := get_tree().get_first_node_in_group(World.GROUP) as World
+	return world.get_movement() if world != null else null
 
 
 ## Memory the process really uses (resident set), in MiB. Read from Linux's

@@ -87,6 +87,11 @@ static func _apply_tuning(options: Dictionary) -> void:
 		Engine.physics_ticks_per_second = clampi(int(options["physics-hz"]), 10, 240)
 	if options.has("snapshot-hz"):
 		MovementReplicator.snapshot_hz = clampf(float(options["snapshot-hz"]), 1.0, 120.0)
+	if options.has("compression"):
+		var modes := {"none": ENetConnection.COMPRESS_NONE, "range": ENetConnection.COMPRESS_RANGE_CODER,
+				"fastlz": ENetConnection.COMPRESS_FASTLZ, "zlib": ENetConnection.COMPRESS_ZLIB,
+				"zstd": ENetConnection.COMPRESS_ZSTD}
+		Network.compression = modes.get(options["compression"], ENetConnection.COMPRESS_NONE)
 	if options.has("interp-delay"):
 		PlayerSync.interpolation_delay = clampf(float(options["interp-delay"]), 0.0, 1.0)
 

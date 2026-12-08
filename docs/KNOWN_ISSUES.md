@@ -48,6 +48,16 @@ will be dealt with, or why it is accepted.
   a round trip plus its jitter buffer late. Nothing compensates for that yet
   (no lag compensation, by design for now): host-validated interactions keep
   a 1 m allowance instead.
+- **Positions travel as 16-bit centimetres,** so a level must fit within
+  +-327 m of the origin (today: 64 m). A bigger world needs a different
+  scale or relative positions (the snapshot format in movement_replicator.gd).
+- **A player who stops can look a little short of where they stopped** for
+  up to a second, if the last 4 snapshots with their movement were all lost:
+  unchanged players are left out of snapshots until the next full one.
+- **No limit on packet size below ENet's own (32 MB).** Godot doesn't expose
+  ENet's maximum packet size; the server refuses malformed inputs and item
+  states whole and rate-limits requests, but a client can still send large
+  packets. Revisit if the server is ever public.
 - **A "lag switch" works a little.** A client that holds back its inputs and
   then sends them all freezes, then hurries for up to 0.75 s to where it
   would have been. It never gets further than real time allows. Accepted.

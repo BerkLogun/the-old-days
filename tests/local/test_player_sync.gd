@@ -52,6 +52,7 @@ func run() -> void:
 	check(is_equal_approx(x, 6.0) or is_equal_approx(x, 40.0), "big jumps snap instead of sliding (x=%.1f)" % x)
 	sync.queue_free()
 	_test_bursty_delivery()
+	_test_rate_limiter()
 	var hz := MovementReplicator.snapshot_hz
 	var ticks := Engine.physics_ticks_per_second
 	Engine.physics_ticks_per_second = 60
@@ -132,6 +133,41 @@ func _test_move_input() -> void:
 	for i in MoveInput.MAX_BATCH + 1:
 		big.append(MoveInput.create(i, Vector2.ZERO, false, false, 0.0, 0.0))
 	check(MoveInput.decode_batch(MoveInput.encode_batch(big)).is_empty(), "oversized batch refused")
+	# Six inputs walking straight, then turning: unchanged values are left out.
+	var straight: Array[MoveInput] = []
+	var turning: Array[MoveInput] = []
+	for i in 6:
+		straight.append(MoveInput.create(100 + i, Vector2(0, -1), false, true, 1.0, 0.2))
+		turning.append(MoveInput.create(100 + i, Vector2(0, -1), i == 3, true, 1.0 + i * 0.01, 0.2))
+	var straight_bytes := MoveInput.encode_batch(straight)
+	var turning_bytes := MoveInput.encode_batch(turning)
+	check(straight_bytes.size() == MoveInput.HEADER_BYTES + 7 + 5 and turning_bytes.size() == MoveInput.HEADER_BYTES + 7 + 5 * 3,
+			"repeated values are left out (%d bytes straight, %d turning; were %d)"
+			% [straight_bytes.size(), turning_bytes.size(), MoveInput.HEADER_BYTES + 6 * 7])
+	var round_trip := true
+	for pair in [[straight, straight_bytes], [turning, turning_bytes]]:
+		var decoded := MoveInput.decode_batch(pair[1])
+		round_trip = round_trip and decoded.size() == 6
+		for i in decoded.size():
+			var want: MoveInput = pair[0][i]
+			round_trip = round_trip and decoded[i].seq == want.seq and decoded[i].move == want.move \
+					and decoded[i].jump == want.jump and decoded[i].sprint == want.sprint \
+					and decoded[i].yaw == want.yaw and decoded[i].pitch == want.pitch
+	check(round_trip, "and filled in again exactly on the server")
+	var no_base := straight_bytes.duplicate()
+	no_base.encode_u8(MoveInput.HEADER_BYTES, MoveInput.SPRINT)  # first input claims "same as before"
+	check(MoveInput.decode_batch(no_base).is_empty(), "a first input without all values is refused")
+	var garbage_ok := true
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	for trial in 300:
+		var junk := PackedByteArray()
+		junk.resize(rng.randi_range(0, 70))
+		for i in junk.size():
+			junk[i] = rng.randi_range(0, 255)
+		var decoded := MoveInput.decode_batch(junk)
+		garbage_ok = garbage_ok and decoded.size() <= MoveInput.MAX_BATCH
+	check(garbage_ok, "random bytes never decode to more than a batch (no crash)")
 
 
 func _inputs(first: int, count: int) -> Array[MoveInput]:
@@ -205,3 +241,20 @@ func _test_queue_timing() -> void:
 	var hitch := _run_queue(1, 30)
 	check(hitch.uneven <= 3 and hitch.delay <= ServerInputQueue.JITTER_BUFFER + 8,
 			"after a 0.5 s hitch the backlog is worked off within 10 s (%d in hand, %d uneven ticks)" % [hitch.delay, hitch.uneven])
+
+
+func _test_rate_limiter() -> void:
+	print("Rate limits (RateLimiter)")
+	var limiter := RateLimiter.new("test", 10.0, 5.0)
+	var allowed := 0
+	for i in 20:
+		if limiter.allow(7, 1000):
+			allowed += 1
+	check(allowed == 5 and limiter.refused == 15, "a burst is cut off after %d requests (%d refused)" % [allowed, limiter.refused])
+	check(limiter.allow(8, 1000), "other peers are not affected")
+	check(not limiter.allow(7, 1050) and limiter.allow(7, 1100), "then one more every 1/rate seconds")
+	var steady := 0
+	for i in 100:
+		if limiter.allow(9, 2000 + i * 100):
+			steady += 1
+	check(steady == 100, "a sender within the rate is never refused (%d of 100 at 10/s)" % steady)
