@@ -20,11 +20,15 @@ STAGE=build/image
 rm -rf "$STAGE"; mkdir -p "$STAGE"
 cp build/server/olddays-server.arm64 docker/server/Dockerfile docker/server/entrypoint.sh "$STAGE"/
 
-TAGS=(-t "$IMAGE:$VERSION" -t "$IMAGE:latest")
+# <version>-<commit> for each deploy (Coolify's tag field), <version> and
+# latest move with it. Uncommitted changes get "-dirty".
+COMMIT=$(git rev-parse --short HEAD)
+git diff --quiet HEAD -- game project.godot docker || COMMIT="$COMMIT-dirty"
+TAGS=(-t "$IMAGE:$VERSION-$COMMIT" -t "$IMAGE:$VERSION" -t "$IMAGE:latest")
 if [ "${1:-}" = --push ]; then
 	docker buildx build --platform linux/arm64 "${TAGS[@]}" --push "$STAGE"
 else
 	# Also the short local name the container test uses.
 	docker buildx build --platform linux/arm64 "${TAGS[@]}" -t "olddays-server:$VERSION" --load "$STAGE"
 fi
-echo "Image: $IMAGE:$VERSION ($(git rev-parse --short HEAD))"
+echo "Image: $IMAGE:$VERSION-$COMMIT"

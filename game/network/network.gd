@@ -94,6 +94,13 @@ var _dedicated := false
 
 
 func _ready() -> void:
+	# Clients talk only to the server (every client message is an rpc_id to
+	# it; synchronizers and spawners belong to the server), so Godot's server
+	# relay is off. With it on, the server would forward any client's messages
+	# to the others, and its own "peer left" notices, sent while ENet delivers
+	# a batch of disconnects, fail for players whose disconnect is in the same
+	# batch ("Unable to send packet on channel 0, max channels: 0").
+	(multiplayer as SceneMultiplayer).server_relay = false
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connected_to_server.connect(_on_connected_to_server)
