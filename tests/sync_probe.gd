@@ -9,7 +9,10 @@ extends Node
 ## (stall ratio; high = choppy), which animation states were shown,
 ## their yaw, head pitch and final position.
 
-const MAIN_SCENE := "res://scenes/main/main.tscn"
+const MAIN_SCENE := "res://game/core/main.tscn"
+## Players walk this way from their spawn points (towards the street, about
+## 17 m). Keep that route clear of scenery: a player stuck on a wall reads
+## as a choppy stall on the other screens.
 const WALK_YAW := 1.0
 const WALK_PITCH := 0.5
 ## A frame moving faster than this (m/s; sprint is 6) counts as a visible jump.
@@ -34,7 +37,9 @@ func _process(delta: float) -> void:
 	var players := _players()
 	if players == null:
 		return
-	if not _started and players.get_child_count() >= int(_options.get("probe-players", "2")):
+	# Our own player can be replicated after the others; wait for it too.
+	if not _started and players.get_child_count() >= int(_options.get("probe-players", "2")) \
+			and _local_player() != null:
 		_started = true
 		_run_script()
 	if _started:
@@ -88,8 +93,7 @@ func _run_script() -> void:
 	var me := _local_player()
 	if _options.has("probe-walk"):
 		await get_tree().create_timer(1.0).timeout
-		me.set("_yaw", WALK_YAW)
-		me.set("_pitch", WALK_PITCH)
+		me.set_look(WALK_YAW, WALK_PITCH)
 		Input.action_press(&"move_forward")
 		await get_tree().create_timer(1.5).timeout
 		Input.action_press(&"sprint")
@@ -113,11 +117,11 @@ func _run_script() -> void:
 		if player == null:
 			print("[Probe saw] peer=%s left before the report" % peer)
 			continue
-		var head := player.get_node("VisualRoot/Head") as Node3D
+		var animator := player.get_node("VisualRoot") as PlayerAnimator
 		var ratio := float(s.stalled_frames) / maxf(1.0, float(s.moving_frames))
 		print("[Probe saw] peer=%s moved=%.2f max_step=%.3f max_speed=%.2f spikes=%d stall=%.3f states=%s yaw=%.3f head_pitch=%.3f final=%s" % [
 			peer, s.start.distance_to(player.global_position), s.max_step, s.max_speed, s.spikes, ratio,
-			",".join(PackedStringArray(s.states.keys())), player.rotation.y, head.rotation.x,
+			",".join(PackedStringArray(s.states.keys())), player.rotation.y, animator.look_pitch,
 			_fmt(player.global_position)])
 	await get_tree().create_timer(2.0).timeout
 	_main.quit()

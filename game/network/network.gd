@@ -1,0 +1,435 @@
+class_name NetworkSession
+extends Node
+## Session management. Runs as the autoload "Network".
+##
+## Host-authoritative: the host owns the player roster. Clients ask to join
+## with their name and game version; the host validates the request and is the
+## only one that adds or removes roster entries and tells everyone else.
+##
+## Peer ids always come from the transport ([method MultiplayerAPI.get_remote_sender_id]),
+## never from RPC arguments, so a client cannot speak for another player.
+##
+## Transport: ENet is only touched in the "Transport" section at the bottom.
+## Swapping in Steam networking or a relay later means replacing those
+## functions; nothing else in the game references ENet.
+##
+## Join sequence:
+##   client                         host
+##   join() -> ENet connect   --->  peer_connected (pending, register timeout starts)
+##   connected_to_server
+##   _request_join(name, ver) --->  validate -> roster add
+##                            <---  _accept_join(roster)        (to the new client)
+##                            <---  _add_roster_entry(id, name) (to everyone else)
+##   session_started                player_joined -> PlayerSpawner spawns the player
+
+signal session_started
+signal connection_failed(reason: String)
+## Emitted when the session ends without this machine asking for it
+## (host closed, connection lost, rejected). Not emitted by [method leave].
+signal session_ended(reason: String)
+signal player_joined(peer_id: int, player_name: String)
+signal player_left(peer_id: int)
+## Emitted when a connection being shut down has finished closing (see
+## [method is_closing]). Quit the app only after this, or goodbyes are lost.
+signal transport_closed
+
+enum State { OFFLINE, HOSTING, CONNECTING, CONNECTED }
+
+const MAX_PLAYERS := 4
+const MAX_NAME_LENGTH := 16
+const HOST_PEER_ID := 1
+## Seconds a client may take to connect and be accepted.
+const CONNECT_TIMEOUT_SEC := 8.0
+## Seconds a connected peer has to send its join request before it is kicked.
+const REGISTER_TIMEOUT_SEC := 5.0
+## Unresponsive peers are dropped within this many milliseconds.
+const PEER_TIMEOUT_MS := 8000
+## How long a closing connection keeps running so final messages (like the
+## host's goodbye) are delivered before the disconnect itself.
+const CLOSE_GRACE_SEC := 0.3
+## How long a rejected client has to hang up before the host disconnects it.
+const REJECT_HANG_UP_SEC := 3.0
+
+var state := State.OFFLINE
+var local_player_name := ""
+
+var _roster: Dictionary[int, String] = {}
+var _pending_peers: Dictionary[int, bool] = {}
+## Set when the host tells us why we are being disconnected, so the following
+## server_disconnected reports the real reason.
+var _disconnect_reason := ""
+var _connect_attempt := 0
+## A connection that has been detached from the game but is still being
+## serviced until its final packets are out (see _close_transport).
+var _closing_peer: MultiplayerPeer
+var _closing_time_left := 0.0
+
+
+func _ready() -> void:
+	multiplayer.peer_connected.connect(_on_peer_connected)
+	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
+	multiplayer.connected_to_server.connect(_on_connected_to_server)
+	multiplayer.connection_failed.connect(_on_connection_failed)
+	multiplayer.server_disconnected.connect(_on_server_disconnected)
+
+
+func _process(delta: float) -> void:
+	if _closing_peer == null:
+		return
+	_closing_time_left -= delta
+	if _closing_time_left <= 0.0 \
+			or _closing_peer.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED:
+		_finish_closing()
+		return
+	_closing_peer.poll()
+
+
+## Last resort when the app exits without going through leave(): close at
+## once. Goodbye messages may be lost; peers then see a timeout instead.
+func _exit_tree() -> void:
+	leave()
+	if _closing_peer != null:
+		_finish_closing()
+
+
+## True while a connection is still flushing its final packets.
+func is_closing() -> bool:
+	return _closing_peer != null
+
+
+## The version string peers must share; scene trees must match for RPCs.
+static func game_version() -> String:
+	return ProjectSettings.get_setting("application/config/version", "0")
+
+
+## This machine's addresses on local networks (home Wi-Fi / LAN), for telling
+## friends where to connect. Private IPv4 ranges only: no loopback, link-local
+## or VPN addresses.
+static func get_lan_addresses() -> Array[String]:
+	var found: Array[String] = []
+	for address in IP.get_local_addresses():
+		if is_lan_address(address):
+			found.append(address)
+	found.sort()
+	return found
+
+
+## True for private IPv4 addresses (10.x, 172.16-31.x, 192.168.x).
+static func is_lan_address(address: String) -> bool:
+	if not address.is_valid_ip_address() or address.contains(":"):
+		return false
+	var octets := address.split(".")
+	var a := int(octets[0])
+	var b := int(octets[1])
+	return a == 10 or (a == 172 and b >= 16 and b <= 31) or (a == 192 and b == 168)
+
+
+## Cleans a player name; returns "" if nothing usable is left.
+static func sanitize_player_name(text: String) -> String:
+	return text.strip_edges().left(MAX_NAME_LENGTH)
+
+
+func is_host() -> bool:
+	return state == State.HOSTING
+
+
+func is_in_session() -> bool:
+	return state == State.HOSTING or state == State.CONNECTED
+
+
+func get_player_ids() -> Array[int]:
+	var ids: Array[int] = []
+	ids.assign(_roster.keys())
+	ids.sort()
+	return ids
+
+
+func get_player_name(peer_id: int) -> String:
+	return _roster.get(peer_id, "")
+
+
+## Starts hosting on [param port]. Returns an error if the port can't be opened.
+func host(port: int, player_name: String) -> Error:
+	leave()
+	var error := _start_server(port)
+	if error != OK:
+		_log("could not host on port %d: %s" % [port, error_string(error)])
+		return error
+	local_player_name = player_name
+	_roster = {HOST_PEER_ID: player_name}
+	state = State.HOSTING
+	_log("hosting on port %d" % port)
+	session_started.emit()
+	player_joined.emit(HOST_PEER_ID, player_name)
+	return OK
+
+
+## Starts connecting to a host. Success is reported by [signal session_started],
+## failure by [signal connection_failed].
+func join(address: String, port: int, player_name: String) -> Error:
+	leave()
+	var error := _start_client(address, port)
+	if error != OK:
+		_log("could not start connecting to %s:%d: %s" % [address, port, error_string(error)])
+		return error
+	local_player_name = player_name
+	state = State.CONNECTING
+	_log("connecting to %s:%d" % [address, port])
+	_connect_attempt += 1
+	var attempt := _connect_attempt
+	get_tree().create_timer(CONNECT_TIMEOUT_SEC).timeout.connect(func() -> void:
+		if state == State.CONNECTING and attempt == _connect_attempt:
+			_fail_connection("No answer from %s:%d. Check the IP, port and the host's firewall." % [address, port]))
+	return OK
+
+
+## Leaves the session (as host: closes it for everyone). Safe to call any time.
+func leave() -> void:
+	if state == State.OFFLINE and not _has_transport():
+		return
+	if state == State.HOSTING and not multiplayer.get_peers().is_empty():
+		_host_closing.rpc()
+	if state != State.OFFLINE:
+		_log("leaving the session")
+	_close_transport()
+	state = State.OFFLINE
+	_roster.clear()
+	_pending_peers.clear()
+	_disconnect_reason = ""
+
+
+# --- Host side ----------------------------------------------------------------
+
+func _on_peer_connected(peer_id: int) -> void:
+	if state != State.HOSTING:
+		return
+	_set_peer_timeout(peer_id)
+	_pending_peers[peer_id] = true
+	_log("peer %d connected, waiting for join request" % peer_id)
+	get_tree().create_timer(REGISTER_TIMEOUT_SEC).timeout.connect(func() -> void:
+		if state == State.HOSTING and _pending_peers.has(peer_id):
+			_log("peer %d never sent a join request, disconnecting" % peer_id)
+			_kick(peer_id))
+
+
+func _on_peer_disconnected(peer_id: int) -> void:
+	if state != State.HOSTING:
+		return
+	# Not now: we are inside ENet's update. When several players leave at
+	# once, ENet has already wiped the others' connections, but Godot lists
+	# them as connected until it reaches their disconnects later in this same
+	# update; anything sent to them now fails ("Unable to send packet ...
+	# max channels: 0"). Once the update is over they are gone.
+	_remove_player.call_deferred(peer_id)
+
+
+func _remove_player(peer_id: int) -> void:
+	if state != State.HOSTING:
+		return
+	_pending_peers.erase(peer_id)
+	if _roster.erase(peer_id):
+		_log("player %d left" % peer_id)
+		_remove_roster_entry.rpc(peer_id)
+		player_left.emit(peer_id)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _request_join(requested_name: String, version: String) -> void:
+	if state != State.HOSTING:
+		return
+	var peer_id := multiplayer.get_remote_sender_id()
+	if not _pending_peers.has(peer_id):
+		return  # Already registered, or unknown: ignore duplicates.
+	_pending_peers.erase(peer_id)
+
+	if version != game_version():
+		_reject(peer_id, "Version mismatch: host has %s, you have %s." % [game_version(), version])
+		return
+	if _roster.size() >= MAX_PLAYERS:
+		_reject(peer_id, "The game is full (%d players)." % MAX_PLAYERS)
+		return
+	var player_name := sanitize_player_name(requested_name)
+	if player_name.is_empty():
+		player_name = "Player %d" % (_roster.size() + 1)
+
+	_roster[peer_id] = player_name
+	_log("player %d joined as \"%s\" (%d/%d)" % [peer_id, player_name, _roster.size(), MAX_PLAYERS])
+	_accept_join.rpc_id(peer_id, _roster)
+	for other_id in multiplayer.get_peers():
+		if other_id != peer_id and _roster.has(other_id):
+			_add_roster_entry.rpc_id(other_id, peer_id, player_name)
+	player_joined.emit(peer_id, player_name)
+
+
+func _reject(peer_id: int, reason: String) -> void:
+	_log("rejecting peer %d: %s" % [peer_id, reason])
+	# The client hangs up when it gets this. Hanging up from here instead
+	# would leave it listed as connected but unreachable until it confirms,
+	# and everything sent to it meanwhile fails. Kick it only if it doesn't.
+	_rejected.rpc_id(peer_id, reason)
+	get_tree().create_timer(REJECT_HANG_UP_SEC).timeout.connect(func() -> void:
+		if state == State.HOSTING and peer_id in multiplayer.get_peers() and not _roster.has(peer_id):
+			_kick(peer_id))
+
+
+# --- Client side --------------------------------------------------------------
+
+func _on_connected_to_server() -> void:
+	_set_peer_timeout(HOST_PEER_ID)
+	_log("connected, sending join request")
+	_request_join.rpc_id(HOST_PEER_ID, local_player_name, game_version())
+
+
+func _on_connection_failed() -> void:
+	if state == State.CONNECTING:
+		_fail_connection("Could not connect. The host may be offline, full, or blocked by a firewall.")
+
+
+func _on_server_disconnected() -> void:
+	var reason := _disconnect_reason if not _disconnect_reason.is_empty() \
+			else "Lost connection to the host."
+	if state == State.CONNECTING:
+		_fail_connection(reason)
+		return
+	_log("disconnected: %s" % reason)
+	_close_transport()
+	state = State.OFFLINE
+	_roster.clear()
+	_disconnect_reason = ""
+	session_ended.emit(reason)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _accept_join(roster: Dictionary) -> void:
+	if state != State.CONNECTING:
+		return
+	_roster.clear()
+	for peer_id: int in roster:
+		_roster[peer_id] = str(roster[peer_id])
+	state = State.CONNECTED
+	_log("joined, players: %s" % [get_player_ids()])
+	session_started.emit()
+	for peer_id in get_player_ids():
+		player_joined.emit(peer_id, _roster[peer_id])
+
+
+@rpc("authority", "call_remote", "reliable")
+func _add_roster_entry(peer_id: int, player_name: String) -> void:
+	if state != State.CONNECTED:
+		return
+	_roster[peer_id] = player_name
+	_log("player %d joined as \"%s\"" % [peer_id, player_name])
+	player_joined.emit(peer_id, player_name)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _remove_roster_entry(peer_id: int) -> void:
+	if state != State.CONNECTED:
+		return
+	if _roster.erase(peer_id):
+		_log("player %d left" % peer_id)
+		player_left.emit(peer_id)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rejected(reason: String) -> void:
+	# After this message has been handled: hanging up swaps the connection out.
+	(func() -> void:
+		if state == State.CONNECTING:
+			_fail_connection(reason)).call_deferred()
+
+
+@rpc("authority", "call_remote", "reliable")
+func _host_closing() -> void:
+	_disconnect_reason = "The host closed the game."
+
+
+func _fail_connection(reason: String) -> void:
+	_log("connection failed: %s" % reason)
+	_close_transport()
+	state = State.OFFLINE
+	_roster.clear()
+	_disconnect_reason = ""
+	connection_failed.emit(reason)
+
+
+func _log(message: String) -> void:
+	var role: String = ["offline", "host", "connecting", "client"][state]
+	var peer := multiplayer.multiplayer_peer
+	var peer_id := 0
+	if peer != null and peer.get_connection_status() != MultiplayerPeer.CONNECTION_DISCONNECTED:
+		peer_id = peer.get_unique_id()
+	print("[Network %s %d] %s" % [role, peer_id, message])
+
+
+# --- Transport (ENet) ---------------------------------------------------------
+# The only ENet-specific code in the project.
+
+func _start_server(port: int) -> Error:
+	var peer := ENetMultiplayerPeer.new()
+	# The host is a player too, so MAX_PLAYERS - 1 remote players fit. One
+	# extra connection slot lets a would-be 5th player connect just long enough
+	# to be told "the game is full"; ENet silently ignores connections beyond
+	# its limit, which would look like a network problem to that player.
+	var error := peer.create_server(port, MAX_PLAYERS)
+	if error != OK:
+		return error
+	multiplayer.multiplayer_peer = peer
+	return OK
+
+
+func _start_client(address: String, port: int) -> Error:
+	var peer := ENetMultiplayerPeer.new()
+	var error := peer.create_client(address, port)
+	if error != OK:
+		return error
+	multiplayer.multiplayer_peer = peer
+	return OK
+
+
+func _has_transport() -> bool:
+	return multiplayer.multiplayer_peer is ENetMultiplayerPeer
+
+
+## Detaches the connection from the game immediately, but keeps servicing it
+## for CLOSE_GRACE_SEC before closing. ENet reports a disconnect before any
+## packets that arrived in the same update, and Godot drops those packets, so
+## closing right after an RPC would lose it on the other side.
+func _close_transport() -> void:
+	if not _has_transport():
+		return
+	var peer := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	if _closing_peer != null:
+		_finish_closing()
+	if peer.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED:
+		peer.close()
+		return
+	if peer.host != null:
+		peer.host.flush()
+	_closing_peer = peer
+	_closing_time_left = CLOSE_GRACE_SEC
+
+
+func _finish_closing() -> void:
+	_closing_peer.close()
+	_closing_peer = null
+	transport_closed.emit()
+
+
+## Disconnects a peer after its queued packets (e.g. a rejection reason) are sent.
+func _kick(peer_id: int) -> void:
+	var peer := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if peer != null:
+		peer.disconnect_peer(peer_id)
+
+
+## Drops a silent peer after about PEER_TIMEOUT_MS instead of ENet's ~30 s default.
+## Can take longer: see "crashed player" in docs/KNOWN_ISSUES.md.
+func _set_peer_timeout(peer_id: int) -> void:
+	var peer := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if peer == null:
+		return
+	var packet_peer := peer.get_peer(peer_id)
+	if packet_peer != null:
+		packet_peer.set_timeout(32, PEER_TIMEOUT_MS / 2, PEER_TIMEOUT_MS)

@@ -32,7 +32,9 @@ CONTROLS
   2             take out / put away your beer
   Left click    use it: light the cigarette, take a drag, open the can, take a sip
   G             drop what's in your hand (flick the cigarette away)
-  Esc           leave the game and go back to the menu
+  E             pick up what you look at
+  Esc           menu: mouse sensitivity, volume, resume, leave, quit
+                (the game goes on for everyone while it is open)
 
 Everyone has one cigarette, a lighter and one beer. The bottom of the screen
 always shows what the keys do right now.

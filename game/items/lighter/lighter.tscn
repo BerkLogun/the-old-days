@@ -1,0 +1,14 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="PackedScene" path="res://assets/models/props/Prop_Lighter_01.glb" id="1_model"]
+[ext_resource type="Script" path="res://game/items/lighter/lighter_model.gd" id="2_script"]
+
+[node name="Lighter" instance=ExtResource("1_model")]
+script = ExtResource("2_script")
+
+[node name="Light" type="OmniLight3D" parent="Flame"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.012, 0)
+light_color = Color(1, 0.65, 0.3, 1)
+light_energy = 0.5
+omni_range = 1.0
+omni_attenuation = 0.0

@@ -9,3 +9,7 @@ export_presets.cfg.bak
 
 # OS
 .DS_Store
+
+# Blender backups
+*.blend1
+__pycache__/

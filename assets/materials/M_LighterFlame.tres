@@ -1,0 +1,9 @@
+[gd_resource type="StandardMaterial3D" load_steps=2 format=3]
+
+[ext_resource type="Texture2D" path="res://assets/textures/props/T_Lighter.png" id="1_tex"]
+
+[resource]
+resource_name = "M_LighterFlame"
+shading_mode = 0
+albedo_texture = ExtResource("1_tex")
+texture_filter = 0

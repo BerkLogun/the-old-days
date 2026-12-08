@@ -24,17 +24,34 @@ port forwarding, CGNAT and the Tailscale / ZeroTier route.
   pitch and grounded state 20 times a second (`PlayerSync`, a MultiplayerSynchronizer).
   Everyone else draws them 100 ms in the past, blending between updates, so remote
   players move smoothly; the host relays clients to each other.
-- Placeholder character with arms and legs; walk / run / jump animation and head tilt,
-  driven by actual movement (`PlayerAnimator`). Shirt colour differs per player.
+- Character from Blender (`Character_Player_Base`): a young man in a T-shirt and jeans,
+  skinned to a humanoid Skeleton3D. `PlayerAnimator` poses the bones in code from actual
+  movement: walk / run cycles with knee bend, jump, head and neck follow the look pitch,
+  arms reach with two-bone IK. Shirt colour differs per player. Your own first-person
+  hands are Blender models too (`Character_ArmFP_01`, mirrored for the left).
 - Local camera has a small walking bob (`view_bob_amount` on the Player, 0 disables).
-- Greybox world: street, sidewalks, three apartment blocks, kiosk, benches, low wall,
-  ramp + platform + steps, boundary walls, 4 spawn points.
+- The street: a side street of an Izmir neighbourhood around 2000, built from a Blender
+  kit. 1980s-90s apartment blocks (shops with steel shutters and signs, entrances,
+  balconies with satellite dishes, air conditioners) line the north side; a dirt lot
+  with benches, a büfe (kiosk) and a garden wall is to the south, with more apartments
+  behind it. Paved sidewalks with a kerb, patched asphalt with a manhole, bollards,
+  street lamps; garden walls with railings close the area. A greybox ramp, platform
+  and steps stay in the corner for testing movement. 4 spawn points.
 - Retro rendering: the 3D view renders at ~240p and is upscaled with nearest filtering,
   15-bit colour with ordered dithering, distance fog. PS1 vertex snapping exists but is
-  off; set the shader global `retro_vertex_snap` (Project Settings > Shader Globals) to
-  e.g. 480 for a subtle wobble, lower for more.
+  off. All of these are in one resource, `game/core/render_profile.tres` (set
+  `vertex_snap` to e.g. 480 for a subtle wobble, lower for more). Surfaces use the retro
+  shaders: `retro_world` (level geometry, textures projected by world size) and
+  `retro_model` (anything with its own UVs: items, characters, Blender props); both
+  share `shaders/retro.gdshaderinc`. Sky, light and fog: `game/world/afternoon_environment.tres`.
 - First-person controls: click to capture the mouse, WASD to walk, Shift to sprint,
-  Space to jump, gravity and collision. Esc leaves the session and returns to the menu.
+  Space to jump, gravity and collision. Esc opens the in-game menu (the game goes on
+  behind it): mouse sensitivity, volume, Resume, Leave (the host: Close session), Quit.
+  Settings are saved in `user://settings.cfg`. Hints show the keys from the InputMap,
+  so rebinding later needs no code changes.
+
+  ![The Esc menu over the street](docs/screenshots/12_pause_menu.png)
+
 - Items: everyone starts with one cigarette, a lighter and one beer, and uses them on
   their own (nothing is shared or group-based).
   - `1` takes the cigarette out / puts it away; `2` the beer.
@@ -46,9 +63,16 @@ port forwarding, CGNAT and the Tailscale / ZeroTier route.
     (closed, open, or empty on its side). Dropped items stay on the ground for everyone,
     also for players who join later (at most 48; the oldest goes first).
   - A lit cigarette can't be put away: smoke it or flick it away with `G`.
-  - The HUD shows what the keys do right now and why something can't be done
-    ("No lighter.", "It's empty.").
-- Item networking: the host owns everyone's item state (`PlayerItems`). Your click is
+  - `E` picks up what you look at (within 2 m): a dropped cigarette or can goes back in
+    your pockets, with what was left in it. You carry one of each; a flicked butt stays
+    where it is.
+  - The HUD shows what the keys do right now, what `E` would do with what you look at,
+    and why something can't be done ("No lighter.", "It's empty.").
+- Interacting with the world: anything with an `Interactable` area can be used with `E`.
+  The host checks it: the request comes from your own connection, the thing still
+  exists, you are within reach (with some slack, as the host sees you 0.1 s late) and
+  it is allowed right now. Picking up dropped items is the first such thing.
+- Item networking: the host owns everyone's item state (`ItemHolder`). Your click is
   a request to the host, which checks it came from the item's owner and is allowed
   right now, then changes the state (replicated to all, also to late joiners) and
   announces the action so everyone plays the animation. Forged requests for someone
@@ -56,6 +80,11 @@ port forwarding, CGNAT and the Tailscale / ZeroTier route.
 - Others see it in third person: arms with elbows reach the hand to the mouth (two-bone
   solve), the left hand brings the lighter under the cigarette tip, smoke comes from the
   mouth, the can tips to the lips. Items are drawn 1.4x life size so they read at 240p.
+- Art from Blender: the street kit, buildings, kiosk, bench, the character, first-person
+  arms, cigarette, lighter and beer can are Blender models (`.blend` → `.glb`), textured with small pixel textures and drawn
+  with the game's retro materials (docs/ASSET_PIPELINE.md).
+  `tools/export_assets.sh` validates and exports them; the rules (scale, names, `SOCKET_`
+  markers, `M_` materials, triangle budgets) are in [docs/ASSET_PIPELINE.md](docs/ASSET_PIPELINE.md).
 
 ## Running
 
@@ -72,14 +101,19 @@ port forwarding, CGNAT and the Tailscale / ZeroTier route.
 
 # Single-process tests (menu, hosting, player controller); exit code 0 = pass
 /Applications/Godot.app/Contents/MacOS/Godot --headless --path . res://tests/test_local.tscn
+# One module only (menu, sync, animator, controller, items, interaction, rendering, assets; files in tests/local/)
+/Applications/Godot.app/Contents/MacOS/Godot --headless --path . res://tests/test_local.tscn -- --only=items
 
 # Multi-instance connection test (5 real processes, about a minute)
 tests/run_multiplayer_test.sh
 
+# The whole suite: the local test and the four network tests here (about 4 minutes)
+tests/run_all.sh
+
 # Movement / animation sync test (3 real processes, about 40 s)
 tests/run_sync_test.sh
 
-# Smoking / drinking / dropping test (4 real processes incl. a late joiner, about 40 s)
+# Smoking / drinking / dropping / picking up (4 real processes incl. a late joiner, about 40 s)
 tests/run_social_test.sh
 
 # 4 players over this machine's LAN address: everyone walking and smoking/drinking,
@@ -87,8 +121,17 @@ tests/run_social_test.sh
 tests/run_lan_test.sh
 
 # Screenshots of the item animations, first and third person (opens a window)
-/Applications/Godot.app/Contents/MacOS/Godot --path . res://tests/item_shots.tscn -- --out=/tmp/shots
+/Applications/Godot.app/Contents/MacOS/Godot --always-on-top --path . res://tests/item_shots.tscn -- --out=/tmp/shots
+
+# Screenshots of the character's poses: walk and run cycles, jump, holding, hand to mouth
+/Applications/Godot.app/Contents/MacOS/Godot --always-on-top --resolution 480x540 --path . res://tests/pose_shots.tscn -- --out=/tmp/poses
+
+# Screenshots of the street from six places (also prints draw calls per view)
+/Applications/Godot.app/Contents/MacOS/Godot --always-on-top --path . res://tests/street_shots.tscn -- --out=/tmp/street
 ```
+
+The screenshot scenes need their window visible: macOS stops drawing a covered window
+and the capture then waits forever, hence `--always-on-top`.
 
 Command-line options (after `--`): `--host`, `--join=ADDRESS`, `--port=PORT` (default 7777),
 `--name=NAME`, `--quit-after-seconds=N`.
@@ -119,35 +162,65 @@ tools/export_release.sh --macos   # also build/TheOldDays-<version>-macos.zip
   and smoking (`tests/run_lan_test.sh` prints it).
 - Join addresses may be IPv4, IPv6 or host names (ENet resolves them). IPv6 play over
   the internet would avoid CGNAT, but is untested.
-- ENet code lives only in the "Transport" section of `scripts/networking/network.gd`,
+- ENet code lives only in the "Transport" section of `game/network/network.gd`,
   so Steam networking or a relay can replace it later.
+- Who owns what, what is replicated and how to make a new thing networked:
+  [docs/NETWORKING.md](docs/NETWORKING.md). How the code is organised:
+  [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 Tuning (Player scene / script, inspector): `walk_speed`, `sprint_speed`, `jump_velocity`,
-acceleration, `mouse_sensitivity`, `eye_height`, `view_bob_amount`.
-Items: durations and counts at the top of `scripts/interaction/player_items.gd`; first-person
-hand poses in `scripts/items/first_person_items.gd`; third-person hand targets in
-`scripts/player/player_animator.gd`; timing inside the animations (flame on, ember
-catches, hand lowers) in `scripts/items/held_item_presenter.gd`.
+acceleration, `eye_height`, `view_bob_amount`. Look speed: `LOOK_RADIANS_PER_PIXEL` in
+`game/player/player_input.gd`, times the player's sensitivity setting.
+Items: counts, durations, number key and texts in each item's `.tres`
+(`game/items/cigarette/cigarette.tres`, `beer/beer.tres`, `lighter/lighter.tres`);
+timing inside an animation (flame on, ember catches, hand lowers) and how the item sits
+in the hand at the top of its model script (`cigarette_model.gd`, ...); the shared
+first-person hand poses in `game/items/item_model.gd`; third-person hand targets in
+`game/player/player_animator.gd`.
+
+Adding an item: a folder `game/items/<item>/` with a model scene whose root script
+extends `ItemModel` (with `Marker3D`s for the points other code aims at, like `Tip`),
+an `ItemDefinition` `.tres` (subclass it for items with rules or state, like
+`CigaretteDefinition`), an entry in `game/items/item_catalog.tres`, and, to start with
+it, an entry in `starting_items` on the Player scene's `Items` node. Number keys
+`item_slot_1`... map to `slot`.
+
+Making something usable: give the object a child `Interactable` (an `Area3D` with a
+collision shape) and three methods on the object: `interaction_prompt(player)` (what `E`
+does, e.g. "Pick up the beer"), `interaction_check(player)` ("" or why not) and
+`interact(player)` (host only; change host-owned, replicated state there). See
+`game/items/dropped_item.gd`.
 
 ## Layout
 
 | Path | Contents |
 |---|---|
-| `scenes/main/` | App root: low-res 3D viewport + UI layer, menu/world switching |
-| `scenes/main_menu/` | Host / Join menu (UI only, emits signals) |
-| `scenes/player/` | Player (CharacterBody3D): body, first-person hands, items, sync |
-| `scenes/items/` | Cigarette, lighter, beer can, breathed-out smoke |
-| `scenes/ui/` | In-game HUD (crosshair, key hints, messages) |
-| `scenes/world/` | Greybox test world |
-| `scripts/` | Scripts, mirroring `scenes/` by area |
-| `scripts/networking/` | `Network` autoload (sessions, roster), `PlayerSpawner`, `PlayerSync` |
-| `scripts/interaction/` | `PlayerItems` (host-validated item state and actions), `InteractionController` (local input, HUD hints) |
-| `scripts/items/` | Item models; `FirstPersonItems` / `ThirdPersonItems` (animations, from `HeldItemPresenter`); `DroppedItem` + spawner |
-| `shaders/` | `retro_world` (surfaces), `retro_screen` (dither / colour depth) |
-| `assets/` | Placeholder textures and materials |
-| `tools/` | Placeholder texture generator, `export_release.sh` |
-| `docs/` | `PLAYING.md`: the guide for players (shipped with the build) |
-| `tests/` | Single-process tests, multi-instance network / sync / social tests, screenshot harness |
+| `game/` | The game, one folder per feature; each scene sits next to its script |
+| `game/core/` | App root (`main.tscn`): low-res 3D viewport + UI layer, menu/world switching, Esc menu; `Settings` autoload (saved preferences); `RenderProfile` (how the game looks on screen) |
+| `game/network/` | `Network` autoload (sessions, roster), `PlayerSpawner`, `PlayerSync` |
+| `game/player/` | Player (CharacterBody3D): character model, first-person hands, items, sync; `PlayerInput` (the only reader of keys and mouse for gameplay: intent, mouse capture); `PlayerAnimator` (poses the skeleton) |
+| `game/items/` | `ItemDefinition` (an item's rules, one `.tres` each) + `ItemCatalog`; `ItemHolder` (host-validated carried items and actions); `ItemModel` (base of item scenes); `FirstPersonItems` / `ThirdPersonItems` (from `HeldItemPresenter`); `DroppedItem` + spawner |
+| `game/items/<item>/` | One folder per item: definition (`.tres` + script), model scene + script; cigarette (and breathed-out smoke), beer, lighter |
+| `game/interaction/` | `Interactable` (area on a world object), `InteractionService` (in the World: host-side checks), `Interactor` (local: aiming, prompt, `E`); `InteractionController` (local item keys and their hints) |
+| `game/world/` | The level (`world.tscn`); `ApartmentBlock` and `KitRow` (buildings and rows of street pieces from kit modules, merged by `KitAssembly`); `GreyboxBlock` |
+| `game/ui/` | Host / Join menu and Esc menu (UI only, emit signals), in-game HUD (follows the local player), shared `menu_theme.tres` |
+| `game/audio/` | Audio bus layout (`Master` ← World, Voice, Music, Ambience, UI) and `AudioBuses` names; no sounds yet |
+| `shaders/` | `retro_world` (level surfaces), `retro_model` (UV-mapped models), `retro.gdshaderinc` (shared: vertex snap), `retro_screen` (dither / colour depth) |
+| `assets/source/` | Blender sources (`blender/<category>/`) and pipeline scripts; ignored by Godot |
+| `assets/models/` | Exported `.glb` models |
+| `assets/materials/`, `assets/textures/` | Game materials (`M_*.tres` matched to Blender materials by name) and textures; also the greybox ground and smoke textures |
+| `assets/import/` | `model_post_import.gd`: maps materials and markers on every model import |
+| `tools/` | `export_assets.sh` (Blender → game), placeholder texture generator, `export_release.sh` |
+| `docs/` | `PLAYING.md`: the guide for players (shipped with the build); `ARCHITECTURE.md`: how the code fits together; `NETWORKING.md`: authority and replication; `ASSET_PIPELINE.md`: making models; `KNOWN_ISSUES.md` |
+| `tests/` | Single-process tests, multi-instance network / sync / social tests, screenshot scenes (items, character poses, street) |
 
-`GreyboxBlock` (`scripts/world/greybox_block.gd`) is a tool script: set `size` and `material`
-in the inspector and it builds the mesh and collision, also in the editor.
+Building the level: an `ApartmentBlock` node is a whole building. Its letters say what each
+3 m bay is (`front_ground = "SEW"`: shop, entrance, window; `front_upper = "WTB"`: window,
+stairwell, balcony; see the script), plus `upper_storeys` and `plaster_color`. A `KitRow`
+repeats street pieces (road, sidewalk, wall) along a line. Both merge their modules into one
+mesh and one collision body and rebuild in the editor as you change them. Other street
+furniture (kiosk, benches, bollards, lamps) is placed straight from its `.glb`.
+
+`GreyboxBlock` (`game/world/greybox_block.gd`) is a tool script for blockouts: set `size`
+and `material` in the inspector and it builds the mesh and collision, also in the editor.
+The level keeps it only for the ground and the movement test area.

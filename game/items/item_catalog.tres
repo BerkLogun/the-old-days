@@ -1,0 +1,11 @@
+[gd_resource type="Resource" script_class="ItemCatalog" load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://game/items/item_catalog.gd" id="1_catalog"]
+[ext_resource type="Script" path="res://game/items/item_definition.gd" id="2_def"]
+[ext_resource type="Resource" path="res://game/items/cigarette/cigarette.tres" id="3_cigarette"]
+[ext_resource type="Resource" path="res://game/items/lighter/lighter.tres" id="4_lighter"]
+[ext_resource type="Resource" path="res://game/items/beer/beer.tres" id="5_beer"]
+
+[resource]
+script = ExtResource("1_catalog")
+items = Array[ExtResource("2_def")]([ExtResource("3_cigarette"), ExtResource("4_lighter"), ExtResource("5_beer")])

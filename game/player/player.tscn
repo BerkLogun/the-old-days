@@ -1,0 +1,119 @@
+[gd_scene format=3]
+[ext_resource type="Script" path="res://game/player/player.gd" id="1_player"]
+[ext_resource type="Script" path="res://game/player/player_animator.gd" id="2_animator"]
+[ext_resource type="Script" path="res://game/network/player_sync.gd" id="3_sync"]
+[ext_resource type="Script" path="res://game/items/item_holder.gd" id="4_items"]
+[ext_resource type="Script" path="res://game/items/item_definition.gd" id="8_item_def"]
+[ext_resource type="Resource" path="res://game/items/cigarette/cigarette.tres" id="9_cigarette"]
+[ext_resource type="Resource" path="res://game/items/lighter/lighter.tres" id="10_lighter"]
+[ext_resource type="Resource" path="res://game/items/beer/beer.tres" id="11_beer"]
+[ext_resource type="Script" path="res://game/interaction/interaction_controller.gd" id="5_interaction"]
+[ext_resource type="Script" path="res://game/interaction/interactor.gd" id="12_interactor"]
+[ext_resource type="Script" path="res://game/items/first_person_items.gd" id="6_first_person"]
+[ext_resource type="Script" path="res://game/items/third_person_items.gd" id="7_third_person"]
+[ext_resource type="PackedScene" path="res://assets/models/characters/Character_Player_Base.glb" id="13_character"]
+[ext_resource type="PackedScene" path="res://assets/models/characters/Character_ArmFP_01.glb" id="14_arm"]
+[ext_resource type="Script" path="res://game/player/player_input.gd" id="15_input"]
+
+[sub_resource type="CapsuleShape3D" id="Shape_body"]
+radius = 0.35
+height = 1.8
+
+[sub_resource type="SceneReplicationConfig" id="Replication"]
+properties/0/path = NodePath(".:net_time")
+properties/0/spawn = false
+properties/0/replication_mode = 1
+properties/1/path = NodePath(".:net_position")
+properties/1/spawn = false
+properties/1/replication_mode = 1
+properties/2/path = NodePath(".:net_yaw")
+properties/2/spawn = false
+properties/2/replication_mode = 1
+properties/3/path = NodePath(".:net_pitch")
+properties/3/spawn = false
+properties/3/replication_mode = 1
+properties/4/path = NodePath(".:net_on_floor")
+properties/4/spawn = false
+properties/4/replication_mode = 1
+
+[sub_resource type="SceneReplicationConfig" id="ItemsReplication"]
+properties/0/path = NodePath(".:net_state")
+properties/0/spawn = true
+properties/0/replication_mode = 2
+
+[node name="Player" type="CharacterBody3D"]
+floor_max_angle = 0.872665
+script = ExtResource("1_player")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, 0)
+shape = SubResource("Shape_body")
+
+[node name="VisualRoot" type="Node3D" parent="."]
+script = ExtResource("2_animator")
+
+[node name="Character" parent="VisualRoot" instance=ExtResource("13_character")]
+
+[node name="CameraPivot" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.6, 0)
+
+[node name="Camera3D" type="Camera3D" parent="CameraPivot"]
+fov = 75.0
+near = 0.05
+far = 120.0
+
+[node name="FirstPersonItems" type="Node3D" parent="CameraPivot/Camera3D"]
+script = ExtResource("6_first_person")
+
+[node name="RightHand" type="Node3D" parent="CameraPivot/Camera3D/FirstPersonItems"]
+
+[node name="Arm" parent="CameraPivot/Camera3D/FirstPersonItems/RightHand" instance=ExtResource("14_arm")]
+
+[node name="Item" type="Node3D" parent="CameraPivot/Camera3D/FirstPersonItems/RightHand"]
+
+[node name="LeftHand" type="Node3D" parent="CameraPivot/Camera3D/FirstPersonItems"]
+
+[node name="Arm" parent="CameraPivot/Camera3D/FirstPersonItems/LeftHand" instance=ExtResource("14_arm")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+
+[node name="Item" type="Node3D" parent="CameraPivot/Camera3D/FirstPersonItems/LeftHand"]
+
+[node name="Mouth" type="Marker3D" parent="CameraPivot/Camera3D/FirstPersonItems"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.07, -0.12)
+
+[node name="NamePlate" type="Label3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.1, 0)
+pixel_size = 0.004
+billboard = 1
+texture_filter = 3
+modulate = Color(1, 0.95, 0.8, 1)
+outline_modulate = Color(0.1, 0.08, 0.06, 1)
+font_size = 48
+outline_size = 18
+
+[node name="PlayerSync" type="MultiplayerSynchronizer" parent="."]
+root_path = NodePath(".")
+replication_interval = 0.05
+replication_config = SubResource("Replication")
+script = ExtResource("3_sync")
+
+[node name="Items" type="Node" parent="."]
+script = ExtResource("4_items")
+starting_items = Array[ExtResource("8_item_def")]([ExtResource("9_cigarette"), ExtResource("10_lighter"), ExtResource("11_beer")])
+
+[node name="ItemsSync" type="MultiplayerSynchronizer" parent="Items"]
+root_path = NodePath("..")
+replication_config = SubResource("ItemsReplication")
+
+[node name="ThirdPersonItems" type="Node3D" parent="." node_paths=PackedStringArray("animator")]
+script = ExtResource("7_third_person")
+animator = NodePath("../VisualRoot")
+
+[node name="InteractionController" type="Node" parent="."]
+script = ExtResource("5_interaction")
+
+[node name="Interactor" type="Node" parent="."]
+script = ExtResource("12_interactor")
+
+[node name="PlayerInput" type="Node" parent="."]
+script = ExtResource("15_input")
