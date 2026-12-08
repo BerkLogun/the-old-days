@@ -1,6 +1,6 @@
 extends LocalTest
 ## The local player controller: camera, gravity, walking, sprint, strafe,
-## jump, and collision with the level (walls, curbs, ramp).
+## jump, collision with the level (walls, curbs, ramp), and PlayerInput.
 
 
 func module_name() -> String:
@@ -75,4 +75,34 @@ func run() -> void:
 	await hold(&"move_forward", 240)
 	check(player.global_position.y > 1.9, "ramp leads up to the platform (y=%.2f)" % player.global_position.y)
 
+	await _test_input(player)
 	await end_session(main)
+
+
+## PlayerInput: the only reader of the keyboard and mouse for gameplay.
+func _test_input(player: Player) -> void:
+	var input := player.get_input()
+	check(input != null, "local player has a PlayerInput")
+	check(PlayerInput.key_label(&"use_item") == "LMB" and PlayerInput.key_label(&"interact") == "E"
+			and PlayerInput.key_label(&"drop_item") == "G" and PlayerInput.key_label(&"item_slot_2") == "2",
+			"hint labels come from the InputMap (LMB, E, G, 2)")
+	check(PlayerInput.slot_of(&"item_slot_3") == 3 and PlayerInput.slot_of(&"interact") == 0, "slot actions map to slots")
+	check(player.get_controls().hint_text().contains("[1] Cigarette"), "item hints use those labels")
+
+	# Switched off (as by the pause menu): no walking, no jumping.
+	input.enabled = false
+	await place(player, Vector3(0, 0, 14), 0.0)
+	var start := player.global_position
+	Input.action_press(&"jump")
+	await hold(&"move_forward", 30)
+	Input.action_release(&"jump")
+	check(start.distance_to(player.global_position) < 0.01, "disabled input moves nothing")
+	input.enabled = true
+	await hold(&"move_forward", 30)
+	check(start.distance_to(player.global_position) > 1.0, "enabled again, W walks")
+
+	# Looking is set through the Player, clamped like the mouse.
+	player.set_look(0.5, 3.0)
+	check(is_equal_approx(player.get_look().x, 0.5)
+			and is_equal_approx(player.get_look().y, deg_to_rad(player.max_pitch_degrees)), "set_look clamps the pitch")
+	player.set_look(0.0, 0.0)

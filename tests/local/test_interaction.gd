@@ -126,9 +126,8 @@ func _last_drop(world: World) -> DroppedItem:
 func _aim_at(player: Player, target: Vector3) -> void:
 	var to := target - player.get_eye_position()
 	var yaw := atan2(-to.x, -to.z)
-	player.set("_yaw", yaw)
+	player.set_look(yaw, atan2(to.y, Vector2(to.x, to.z).length()))
 	player.rotation.y = yaw
-	player.set("_pitch", atan2(to.y, Vector2(to.x, to.z).length()))
 	# process_frame fires before nodes' _process: wait for the next one too,
 	# so the Player has moved the camera.
 	await get_tree().process_frame

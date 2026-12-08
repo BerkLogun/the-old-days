@@ -13,6 +13,7 @@
 [ext_resource type="Script" path="res://game/items/third_person_items.gd" id="7_third_person"]
 [ext_resource type="PackedScene" path="res://assets/models/characters/Character_Player_Base.glb" id="13_character"]
 [ext_resource type="PackedScene" path="res://assets/models/characters/Character_ArmFP_01.glb" id="14_arm"]
+[ext_resource type="Script" path="res://game/player/player_input.gd" id="15_input"]
 
 [sub_resource type="CapsuleShape3D" id="Shape_body"]
 radius = 0.35
@@ -113,3 +114,6 @@ script = ExtResource("5_interaction")
 
 [node name="Interactor" type="Node" parent="."]
 script = ExtResource("12_interactor")
+
+[node name="PlayerInput" type="Node" parent="."]
+script = ExtResource("15_input")

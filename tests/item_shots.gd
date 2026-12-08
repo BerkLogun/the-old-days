@@ -232,8 +232,7 @@ func _restock(items: ItemHolder) -> void:
 
 func _look(position: Vector3, yaw: float, pitch: float) -> void:
 	_player.teleport(Transform3D(Basis(Vector3.UP, yaw), position))
-	_player.set("_yaw", yaw)
-	_player.set("_pitch", pitch)
+	_player.set_look(yaw, pitch)
 
 
 func _wait(seconds: float) -> void:

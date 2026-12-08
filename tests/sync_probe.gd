@@ -93,8 +93,7 @@ func _run_script() -> void:
 	var me := _local_player()
 	if _options.has("probe-walk"):
 		await get_tree().create_timer(1.0).timeout
-		me.set("_yaw", WALK_YAW)
-		me.set("_pitch", WALK_PITCH)
+		me.set_look(WALK_YAW, WALK_PITCH)
 		Input.action_press(&"move_forward")
 		await get_tree().create_timer(1.5).timeout
 		Input.action_press(&"sprint")

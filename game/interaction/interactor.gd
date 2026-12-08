@@ -1,8 +1,13 @@
 class_name Interactor
 extends Node
-## Local player only: finds the Interactable under the crosshair, shows what
-## the interact key (E) would do, and asks the World's InteractionService
-## when it is pressed.
+## Local player only: finds the Interactable under the crosshair, says what
+## the interact key would do (the HUD shows it), and asks the World's
+## InteractionService when it is pressed.
+
+## The line for what the crosshair is on changed ("" for nothing).
+signal prompt_changed(prompt: String)
+## The interaction was refused; [param reason] says why.
+signal refused(reason: String)
 
 ## Physics layers that block the view: the world (layer 1) and other players.
 const BLOCKING_LAYERS := 1
@@ -10,15 +15,17 @@ const BLOCKING_LAYERS := 1
 var _player: Player
 var _camera: Camera3D
 var _service: InteractionService
-var _hud: Hud
+var _input: PlayerInput
 var _focus: Interactable
+var _prompt := ""
 
 
 ## Called by the local Player. Remote players free this node instead.
-func setup(player: Player, camera: Camera3D) -> void:
+func setup(player: Player, camera: Camera3D, input: PlayerInput) -> void:
 	_player = player
 	_camera = camera
-	_hud = get_tree().get_first_node_in_group(Hud.GROUP) as Hud
+	_input = input
+	_input.action_pressed.connect(_on_action_pressed)
 	var world := get_tree().get_first_node_in_group(World.GROUP) as World
 	if world != null:
 		_service = world.get_interactions()
@@ -34,8 +41,8 @@ func interact() -> void:
 	if _focus == null or _service == null:
 		return
 	var reason := _service.request(_player, _focus)
-	if not reason.is_empty() and _hud != null:
-		_hud.flash(reason)
+	if not reason.is_empty():
+		refused.emit(reason)
 
 
 ## The prompt for what the crosshair is on ("" if nothing).
@@ -43,26 +50,33 @@ func prompt_text() -> String:
 	if _focus == null:
 		return ""
 	var reason := _focus.check(_player)
-	return reason if not reason.is_empty() else "[E] " + _focus.get_prompt(_player)
+	return reason if not reason.is_empty() \
+			else "[%s] %s" % [PlayerInput.key_label(&"interact"), _focus.get_prompt(_player)]
 
 
 func _physics_process(_delta: float) -> void:
 	if _player != null:
-		refresh(Input.mouse_mode == Input.MOUSE_MODE_CAPTURED)
+		refresh(_input.is_looking())
 
 
 ## Finds what the crosshair is on (nothing unless [param looking]: the mouse
 ## is free while in menus) and updates the prompt.
 func refresh(looking := true) -> void:
 	_focus = _find_focus() if looking else null
-	if _hud != null:
-		_hud.set_prompt(prompt_text())
+	var prompt := prompt_text()
+	if prompt != _prompt:
+		_prompt = prompt
+		prompt_changed.emit(prompt)
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and event.is_action_pressed("interact"):
+## The current prompt (what [signal prompt_changed] last said).
+func get_prompt() -> String:
+	return _prompt
+
+
+func _on_action_pressed(action: StringName) -> void:
+	if action == &"interact":
 		interact()
-		get_viewport().set_input_as_handled()
 
 
 func _find_focus() -> Interactable:

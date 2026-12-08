@@ -5,6 +5,9 @@ extends Node3D
 ## dropped items are created by the PlayerSpawner and DroppedItemSpawner
 ## child nodes).
 
+## This machine's own player appeared (or left: null). The HUD follows it.
+signal local_player_changed(player: Player)
+
 ## The loaded world is in this group, so gameplay code can find it.
 const GROUP := "world"
 ## How far below the hand to look for the ground when dropping something.
@@ -13,6 +16,7 @@ const DROP_RAY_LENGTH := 4.0
 # Collected on first use: child nodes such as the PlayerSpawner run their
 # _ready (and may spawn players) before this node's _ready.
 var _spawn_points: Array[Node3D] = []
+var _local_player: Player
 
 @onready var _dropped_item_spawner: DroppedItemSpawner = $DroppedItemSpawner
 
@@ -30,6 +34,18 @@ func get_spawn_transform(index: int) -> Transform3D:
 		push_error("World has no spawn points; spawning at the origin.")
 		return Transform3D.IDENTITY
 	return _spawn_points[index % _spawn_points.size()].global_transform
+
+
+## This machine's own player (null before it is spawned).
+func get_local_player() -> Player:
+	return _local_player
+
+
+## Called by the local Player when it enters (and with null when it leaves).
+func set_local_player(player: Player) -> void:
+	if player != _local_player:
+		_local_player = player
+		local_player_changed.emit(player)
 
 
 ## Where players ask to use things in the world (see Interactable).

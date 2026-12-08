@@ -28,7 +28,8 @@ will be dealt with, or why it is accepted.
   alternately (B2 1 in 4, B3 2 in 4); on its own it nearly always passes.
   Probably several headless games competing for the CPU on one machine;
   not yet confirmed. Rerun `tests/run_sync_test.sh` on its own before
-  suspecting a regression; to be looked at in a later milestone.
+  suspecting a regression, and check the walkers' route is clear (B7's
+  failure was a wall in their way, not load). Not looked at further in v0.2.
 - **Movement is client-authoritative.** Each player moves their own character
   and the host does not check speed or position. Accepted: the game is for
   friends, and it keeps movement lag-free. Host-validated interactions must
@@ -89,9 +90,15 @@ will be dealt with, or why it is accepted.
 - **The screenshot scenes hang on macOS if their window is covered.** macOS
   stops drawing a hidden window, so the frame they wait for never comes. Run
   them with `--always-on-top` (the README does).
-- From the v0.1 report: first-person hands can poke into walls, no sound, no
-  sensitivity setting. Hands and bodies are Blender models since B6, props
-  since B5. B8 adds the sensitivity setting and prepares for sound.
+- **No sound yet.** B8 set up the buses and the rule for who plays sounds
+  (docs/ARCHITECTURE.md); footsteps, the lighter and the can come with the
+  first sound pass.
+- **Keys can't be rebound in the game.** Every key is an InputMap action and
+  the hints read their labels from it, so a rebinding screen needs no
+  gameplay changes; there isn't one yet. Only sensitivity and volume are
+  settings.
+- **First-person hands can poke into walls** (from the v0.1 report). A
+  second camera for the hands, or pulling them back near walls, would fix it.
 
 ## Changed on purpose
 
@@ -120,11 +127,18 @@ will be dealt with, or why it is accepted.
   fronts stand at the back of the sidewalk (z = -6.5, was -7 to -7.5); the
   sidewalk is 0.11 m and the road 0.02 m (were 0.1 and 0.05), so the kerb is a
   9 cm step with a chamfer; bollards stand at the kerb, the kiosk and benches
-  face the street, the low wall is 12 m (was 14); the boundary is a 1.8 m
-  garden wall with a railing (was a 1.2 m concrete block); two more buildings
+  face the street, the low wall is 8 m and stands west of the spawn points
+  (was 14 m across their path: the sync test's walkers ran into it); the
+  boundary is a 1.8 m garden wall with a railing (was a 1.2 m concrete
+  block); two more buildings
   close the lot to the south. The ground block is 128 m so the backdrops stand
   on something; the play area is still 64 m. The old plaster and asphalt
   placeholder materials are gone.
+
+- **Esc (B8).** Esc opens a menu over the game instead of leaving at once;
+  leaving is a button in it (the host's says "Close session"). The game is
+  not paused: friends keep playing and your character stands still. While
+  connecting, Esc still gives up and returns to the main menu.
 
 ## Fixed
 

@@ -21,6 +21,7 @@ const MODULES: Array[String] = [
 ## A script error inside an awaited module stops it without returning, which
 ## would hang a headless run; give up after this long.
 const TIMEOUT_SEC := 180.0
+const TEST_SETTINGS := "user://test_settings.cfg"
 
 
 ## Counts script errors (a failed call stops a module part-way without failing
@@ -35,6 +36,9 @@ class ScriptErrorCounter extends Logger:
 
 
 func _ready() -> void:
+	# Never read or overwrite the player's own settings file.
+	Settings.path = TEST_SETTINGS
+	Settings.reset()
 	var errors := ScriptErrorCounter.new()
 	OS.add_logger(errors)
 	get_tree().create_timer(TIMEOUT_SEC).timeout.connect(func() -> void:
@@ -66,5 +70,6 @@ func _ready() -> void:
 	if ran == 0:
 		print("No module named \"%s\"." % only)
 		failures += 1
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SETTINGS))
 	print("\n%s (%d module(s), %d failure(s))" % ["PASS" if failures == 0 else "FAIL", ran, failures])
 	get_tree().quit(0 if failures == 0 else 1)

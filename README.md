@@ -45,7 +45,13 @@ port forwarding, CGNAT and the Tailscale / ZeroTier route.
   `retro_model` (anything with its own UVs: items, characters, Blender props); both
   share `shaders/retro.gdshaderinc`. Sky, light and fog: `game/world/afternoon_environment.tres`.
 - First-person controls: click to capture the mouse, WASD to walk, Shift to sprint,
-  Space to jump, gravity and collision. Esc leaves the session and returns to the menu.
+  Space to jump, gravity and collision. Esc opens the in-game menu (the game goes on
+  behind it): mouse sensitivity, volume, Resume, Leave (the host: Close session), Quit.
+  Settings are saved in `user://settings.cfg`. Hints show the keys from the InputMap,
+  so rebinding later needs no code changes.
+
+  ![The Esc menu over the street](docs/screenshots/12_pause_menu.png)
+
 - Items: everyone starts with one cigarette, a lighter and one beer, and uses them on
   their own (nothing is shared or group-based).
   - `1` takes the cigarette out / puts it away; `2` the beer.
@@ -158,9 +164,13 @@ tools/export_release.sh --macos   # also build/TheOldDays-<version>-macos.zip
   the internet would avoid CGNAT, but is untested.
 - ENet code lives only in the "Transport" section of `game/network/network.gd`,
   so Steam networking or a relay can replace it later.
+- Who owns what, what is replicated and how to make a new thing networked:
+  [docs/NETWORKING.md](docs/NETWORKING.md). How the code is organised:
+  [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 Tuning (Player scene / script, inspector): `walk_speed`, `sprint_speed`, `jump_velocity`,
-acceleration, `mouse_sensitivity`, `eye_height`, `view_bob_amount`.
+acceleration, `eye_height`, `view_bob_amount`. Look speed: `LOOK_RADIANS_PER_PIXEL` in
+`game/player/player_input.gd`, times the player's sensitivity setting.
 Items: counts, durations, number key and texts in each item's `.tres`
 (`game/items/cigarette/cigarette.tres`, `beer/beer.tres`, `lighter/lighter.tres`);
 timing inside an animation (flame on, ember catches, hand lowers) and how the item sits
@@ -186,21 +196,22 @@ does, e.g. "Pick up the beer"), `interaction_check(player)` ("" or why not) and
 | Path | Contents |
 |---|---|
 | `game/` | The game, one folder per feature; each scene sits next to its script |
-| `game/core/` | App root (`main.tscn`): low-res 3D viewport + UI layer, menu/world switching; `RenderProfile` (how the game looks on screen) |
+| `game/core/` | App root (`main.tscn`): low-res 3D viewport + UI layer, menu/world switching, Esc menu; `Settings` autoload (saved preferences); `RenderProfile` (how the game looks on screen) |
 | `game/network/` | `Network` autoload (sessions, roster), `PlayerSpawner`, `PlayerSync` |
-| `game/player/` | Player (CharacterBody3D): character model, first-person hands, items, sync; `PlayerAnimator` (poses the skeleton) |
+| `game/player/` | Player (CharacterBody3D): character model, first-person hands, items, sync; `PlayerInput` (the only reader of keys and mouse for gameplay: intent, mouse capture); `PlayerAnimator` (poses the skeleton) |
 | `game/items/` | `ItemDefinition` (an item's rules, one `.tres` each) + `ItemCatalog`; `ItemHolder` (host-validated carried items and actions); `ItemModel` (base of item scenes); `FirstPersonItems` / `ThirdPersonItems` (from `HeldItemPresenter`); `DroppedItem` + spawner |
 | `game/items/<item>/` | One folder per item: definition (`.tres` + script), model scene + script; cigarette (and breathed-out smoke), beer, lighter |
-| `game/interaction/` | `Interactable` (area on a world object), `InteractionService` (in the World: host-side checks), `Interactor` (local: aiming, prompt, `E`); `InteractionController` (local item keys, HUD hints) |
+| `game/interaction/` | `Interactable` (area on a world object), `InteractionService` (in the World: host-side checks), `Interactor` (local: aiming, prompt, `E`); `InteractionController` (local item keys and their hints) |
 | `game/world/` | The level (`world.tscn`); `ApartmentBlock` and `KitRow` (buildings and rows of street pieces from kit modules, merged by `KitAssembly`); `GreyboxBlock` |
-| `game/ui/` | Host / Join menu (UI only, emits signals), in-game HUD |
+| `game/ui/` | Host / Join menu and Esc menu (UI only, emit signals), in-game HUD (follows the local player), shared `menu_theme.tres` |
+| `game/audio/` | Audio bus layout (`Master` ← World, Voice, Music, Ambience, UI) and `AudioBuses` names; no sounds yet |
 | `shaders/` | `retro_world` (level surfaces), `retro_model` (UV-mapped models), `retro.gdshaderinc` (shared: vertex snap), `retro_screen` (dither / colour depth) |
 | `assets/source/` | Blender sources (`blender/<category>/`) and pipeline scripts; ignored by Godot |
 | `assets/models/` | Exported `.glb` models |
 | `assets/materials/`, `assets/textures/` | Game materials (`M_*.tres` matched to Blender materials by name) and textures; also the greybox ground and smoke textures |
 | `assets/import/` | `model_post_import.gd`: maps materials and markers on every model import |
 | `tools/` | `export_assets.sh` (Blender → game), placeholder texture generator, `export_release.sh` |
-| `docs/` | `PLAYING.md`: the guide for players (shipped with the build); `ASSET_PIPELINE.md`: making models |
+| `docs/` | `PLAYING.md`: the guide for players (shipped with the build); `ARCHITECTURE.md`: how the code fits together; `NETWORKING.md`: authority and replication; `ASSET_PIPELINE.md`: making models; `KNOWN_ISSUES.md` |
 | `tests/` | Single-process tests, multi-instance network / sync / social tests, screenshot scenes (items, character poses, street) |
 
 Building the level: an `ApartmentBlock` node is a whole building. Its letters say what each

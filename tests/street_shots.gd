@@ -35,8 +35,7 @@ func _ready() -> void:
 		hud.hide()
 	for view: Array in VIEWS:
 		player.teleport(Transform3D(Basis(Vector3.UP, view[2]), view[1]))
-		player.set("_yaw", view[2])
-		player.set("_pitch", view[3])
+		player.set_look(view[2], view[3])
 		await get_tree().create_timer(0.6).timeout
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(_out.path_join(view[0] + ".png"))

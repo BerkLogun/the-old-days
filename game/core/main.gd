@@ -4,6 +4,11 @@ extends Node
 ## moves between the main menu and the world in response to the menu and to
 ## the Network autoload.
 ##
+## Input ownership: menus (main menu, Esc pause menu) are UI and get the mouse;
+## while no menu is open the local player's PlayerInput has it. Main switches
+## that input off while the pause menu is open, and points the HUD at the
+## local player when the World reports one.
+##
 ## Scene layout:
 ##   Main
 ##   ├── RetroScreen (SubViewportContainer, upscales with nearest filtering)
@@ -20,6 +25,7 @@ extends Node
 const MAIN_MENU_SCENE: PackedScene = preload("res://game/ui/main_menu.tscn")
 const WORLD_SCENE: PackedScene = preload("res://game/world/world.tscn")
 const HUD_SCENE: PackedScene = preload("res://game/ui/hud.tscn")
+const PAUSE_MENU_SCENE: PackedScene = preload("res://game/ui/pause_menu.tscn")
 
 ## How the game looks on screen (resolution, colour depth, dither, vertex
 ## wobble). Applied on start; call apply_render_profile() after changing it.
@@ -28,6 +34,7 @@ const HUD_SCENE: PackedScene = preload("res://game/ui/hud.tscn")
 var _menu: MainMenu
 var _world: World
 var _hud: Hud
+var _pause_menu: PauseMenu
 
 @onready var _retro_screen: SubViewportContainer = %RetroScreen
 @onready var _game_viewport: SubViewport = %GameViewport
@@ -60,9 +67,38 @@ func quit() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel") and Network.state != NetworkSession.State.OFFLINE:
-		get_viewport().set_input_as_handled()
-		leave_session()
+	if not event.is_action_pressed("ui_cancel") or Network.state == NetworkSession.State.OFFLINE:
+		return
+	get_viewport().set_input_as_handled()
+	if _menu != null:
+		leave_session()  # still connecting: Esc gives up
+	elif _pause_menu != null:
+		close_pause_menu()
+	else:
+		open_pause_menu()
+
+
+## Opens the Esc menu over the world; the player's input is off meanwhile.
+func open_pause_menu() -> void:
+	if _pause_menu != null or _world == null:
+		return
+	_pause_menu = PAUSE_MENU_SCENE.instantiate() as PauseMenu
+	_pause_menu.resume_requested.connect(close_pause_menu)
+	_pause_menu.leave_requested.connect(leave_session)
+	_pause_menu.quit_requested.connect(quit)
+	_ui.add_child(_pause_menu)
+	_pause_menu.set_leave_text("Close session" if Network.is_host() else "Leave")
+	_set_player_input(false)
+
+
+## Closes the Esc menu and gives the mouse back to the player.
+func close_pause_menu() -> void:
+	if _free_pause_menu():
+		_set_player_input(true)
+
+
+func is_pause_menu_open() -> bool:
+	return _pause_menu != null
 
 
 ## Leaves (or, as host, closes) the session and returns to the menu.
@@ -135,12 +171,15 @@ func _load_world() -> void:
 	_ui.add_child(_hud)
 	_ui.move_child(_hud, 0)
 	_world = WORLD_SCENE.instantiate() as World
+	# Before adding it: the host's own player appears while the world enters the tree.
+	_world.local_player_changed.connect(_on_local_player_changed)
 	_game_viewport.add_child(_world)
 	_retro_screen.visible = true
 	_game_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 
 
 func _unload_world() -> void:
+	_free_pause_menu()
 	if _world != null:
 		_world.queue_free()
 		_world = null
@@ -150,6 +189,28 @@ func _unload_world() -> void:
 		_hud = null
 	_retro_screen.visible = false
 	_game_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+
+
+func _free_pause_menu() -> bool:
+	if _pause_menu == null:
+		return false
+	_ui.remove_child(_pause_menu)
+	_pause_menu.queue_free()
+	_pause_menu = null
+	return true
+
+
+func _set_player_input(enabled: bool) -> void:
+	var player := _world.get_local_player() if _world != null else null
+	if player != null:
+		player.get_input().enabled = enabled
+
+
+func _on_local_player_changed(player: Player) -> void:
+	if _hud != null:
+		_hud.bind_player(player)
+	if player != null and _pause_menu != null:
+		player.get_input().enabled = false
 
 
 func _hide_menu() -> void:

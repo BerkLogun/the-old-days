@@ -3,9 +3,11 @@ extends CharacterBody3D
 ## A player: first-person control for the local one, smooth third-person
 ## presentation for everyone else's.
 ##
-## Local (this machine is the node's multiplayer authority): reads input,
-## moves with physics (walk, sprint, jump, gravity, collision), owns the
-## camera, hides its own body, and hands its state to PlayerSync.
+## Local (this machine is the node's multiplayer authority): takes intent
+## from its PlayerInput, moves with physics (walk, sprint, jump, gravity,
+## collision), owns the camera, hides its own body, and hands its state to
+## PlayerSync. It tells the World it is the local player, so the HUD can
+## follow it.
 ##
 ## Remote: no physics or input; every frame it takes the interpolated state
 ## from PlayerSync (position, yaw, head pitch, grounded) and animates the
@@ -24,7 +26,6 @@ extends CharacterBody3D
 @export var air_acceleration := 3.0
 
 @export_group("Camera")
-@export var mouse_sensitivity := 0.0025
 @export var eye_height := 1.6
 @export var max_pitch_degrees := 85.0
 ## Vertical camera bob while walking, in metres. 0 disables it.
@@ -44,6 +45,8 @@ const SHIRT_COLORS: Array[Color] = [
 var player_name := ""
 
 var _is_local := false
+## Local player only: the world it announced itself to.
+var _world: World
 var _yaw := 0.0
 var _pitch := 0.0
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
@@ -60,6 +63,7 @@ var remote_sample_time := 0.0
 @onready var _camera: Camera3D = $CameraPivot/Camera3D
 @onready var _name_plate: Label3D = $NamePlate
 @onready var _items: ItemHolder = $Items
+@onready var _input: PlayerInput = $PlayerInput
 
 
 func _ready() -> void:
@@ -81,20 +85,29 @@ func _ready() -> void:
 		_visual_root.visible = false
 		_name_plate.visible = false
 		($CameraPivot/Camera3D/FirstPersonItems as FirstPersonItems).setup(_items)
-		($InteractionController as InteractionController).setup(_items)
-		($Interactor as Interactor).setup(self, _camera)
+		get_controls().setup(_items, _input)
+		get_interactor().setup(self, _camera, _input)
 		$ThirdPersonItems.queue_free()
 		_update_camera()
+		_world = get_tree().get_first_node_in_group(World.GROUP) as World
+		if _world != null:
+			_world.set_local_player(self)
 	else:
 		($ThirdPersonItems as ThirdPersonItems).setup(_items)
 		$InteractionController.queue_free()
 		$Interactor.queue_free()
+		_input.queue_free()
+		_input = null
 		_camera.queue_free()
 		set_physics_process(false)
-		set_process_unhandled_input(false)
 		# Remote motion is interpolated by PlayerSync; don't interpolate it twice.
 		physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 		_last_remote_position = global_position
+
+
+func _exit_tree() -> void:
+	if is_instance_valid(_world) and _world.get_local_player() == self:
+		_world.set_local_player(null)
 
 
 ## Gives this player to [param peer_id]: that machine moves it. Its items
@@ -108,6 +121,33 @@ func set_owner_peer(peer_id: int) -> void:
 ## What this player carries.
 func get_items() -> ItemHolder:
 	return _items
+
+
+## Local player only (null for remote players): where its intent comes from.
+func get_input() -> PlayerInput:
+	return _input
+
+
+## Local player only: item keys and their hints.
+func get_controls() -> InteractionController:
+	return $InteractionController as InteractionController
+
+
+## Local player only: what the crosshair is on and the interact key.
+func get_interactor() -> Interactor:
+	return $Interactor as Interactor
+
+
+## Where the player looks: x = yaw, y = head pitch (radians, up is positive).
+func get_look() -> Vector2:
+	return Vector2(_yaw, _pitch)
+
+
+## Turns the view to [param yaw] and [param pitch] (clamped like the mouse).
+func set_look(yaw: float, pitch: float) -> void:
+	_yaw = wrapf(yaw, -PI, PI)
+	var max_pitch := deg_to_rad(max_pitch_degrees)
+	_pitch = clampf(pitch, -max_pitch, max_pitch)
 
 
 ## Where the eyes are, in world space (interactions are measured from here).
@@ -140,20 +180,11 @@ func teleport(target: Transform3D) -> void:
 	reset_physics_interpolation()
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed:
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		# screen_relative is in real screen pixels; relative is scaled down by the
-		# low-res game viewport, which would make sensitivity depend on window size.
-		var motion := (event as InputEventMouseMotion).screen_relative
-		_yaw = wrapf(_yaw - motion.x * mouse_sensitivity, -PI, PI)
-		var max_pitch := deg_to_rad(max_pitch_degrees)
-		_pitch = clampf(_pitch - motion.y * mouse_sensitivity, -max_pitch, max_pitch)
-
-
 func _process(delta: float) -> void:
 	if is_local():
+		var look := _input.take_look()
+		if look != Vector2.ZERO:
+			set_look(_yaw + look.x, _pitch + look.y)
 		_update_camera()
 	else:
 		_update_remote(delta)
@@ -167,12 +198,12 @@ func _physics_process(delta: float) -> void:
 
 	if not is_on_floor():
 		velocity.y -= _gravity * delta
-	elif Input.is_action_just_pressed("jump"):
+	elif _input.is_jump_pressed():
 		velocity.y = jump_velocity
 
-	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
-	var direction := Basis(Vector3.UP, _yaw) * Vector3(input.x, 0.0, input.y)
-	var speed := sprint_speed if Input.is_action_pressed("sprint") else walk_speed
+	var move := _input.get_move()
+	var direction := Basis(Vector3.UP, _yaw) * Vector3(move.x, 0.0, move.y)
+	var speed := sprint_speed if _input.is_sprinting() else walk_speed
 	var acceleration := ground_acceleration if is_on_floor() else air_acceleration
 	var horizontal := Vector3(velocity.x, 0.0, velocity.z)
 	horizontal = horizontal.move_toward(direction * speed, acceleration * speed * delta)

@@ -83,7 +83,8 @@ func _process(delta: float) -> void:
 		var me := players.get_node_or_null(str(multiplayer.get_unique_id())) as Player
 		if me != null:
 			Input.action_press("move_forward")
-			me.set("_yaw", wrapf(float(me.get("_yaw")) + WANDER_TURN * delta, -PI, PI))
+			var look := me.get_look()
+			me.set_look(look.x + WANDER_TURN * delta, look.y)
 
 
 func _watch(player: Player) -> void:
