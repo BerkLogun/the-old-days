@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the whole regression suite, one test after another (about 4 minutes).
+# Runs the whole regression suite, one test after another (about 5 minutes).
 #
 #   tests/run_all.sh [path-to-godot]
 #
@@ -30,8 +30,10 @@ echo "Logs: $LOGS"
 run local "$GODOT" --headless --path "$PROJECT" res://tests/test_local.tscn
 run multiplayer tests/run_multiplayer_test.sh "$GODOT"
 run sync tests/run_sync_test.sh "$GODOT"
+run impairment tests/run_impairment_test.sh "$GODOT"
 run social tests/run_social_test.sh "$GODOT"
 run lan tests/run_lan_test.sh "$GODOT"
+run dedicated tests/run_dedicated_test.sh "$GODOT"
 
 if [ ${#FAILED[@]} -eq 0 ]; then
 	echo "ALL PASS"

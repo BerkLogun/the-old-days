@@ -9,7 +9,7 @@ and textures: [ASSET_PIPELINE.md](ASSET_PIPELINE.md).
 
 - **Feature folders.** `game/<feature>/` holds the scenes and scripts of one
   feature side by side (`player/`, `items/`, `interaction/`, `world/`, `ui/`,
-  `network/`, `audio/`, `core/`). An item gets its own folder under `items/`.
+  `network/`, `server/`, `audio/`, `core/`). An item gets its own folder under `items/`.
 - **Rules apart from looks.** Code that decides (may I light this? is that
   within reach?) never draws or plays anything; code that shows things only
   listens. `ItemHolder` decides, `HeldItemPresenter` and the item models show.
@@ -49,6 +49,11 @@ root
 `Main` owns the switching: main menu ⇄ world, the Esc menu, the HUD. It is the
 only code that reacts to `Network.session_started / session_ended`.
 
+On a dedicated server (`--server`, docs/DEDICATED_SERVER.md) the tree is the
+same except that Main also has a `DedicatedServer` child, the UI layer stays
+empty and nothing is drawn. The World keeps its path: RPCs and synchronizers
+address nodes by path, so it must match the clients'.
+
 ## The player
 
 One scene (`game/player/player.tscn`) for everyone. On the machine that owns
@@ -57,9 +62,9 @@ remote one, and the local-only parts free themselves in `_ready`.
 
 | Node | Local player | Remote players |
 |---|---|---|
-| `Player` (CharacterBody3D) | physics movement from intent, camera | follows `PlayerSync`, measures its speed |
+| `Player` (CharacterBody3D) | turns intent into numbered `MoveInput`s, predicts (`_step`), sends them, reconciles with the server; camera | server: simulates the owner's inputs (`_step`, `ServerInputQueue`); clients: follows `PlayerSync`, measures its speed |
 | `PlayerInput` | reads keys and mouse, owns mouse capture | freed |
-| `PlayerSync` | writes position, yaw, pitch, grounded | interpolates them 100 ms in the past |
+| `PlayerSync` | unused | buffers snapshots, draws them ~100 ms in the past (more on a jittery connection) |
 | `VisualRoot` (`PlayerAnimator`) | hidden (first person) | poses the skeleton from movement |
 | `Items` (`ItemHolder`) | host-owned state of what they carry | same |
 | `FirstPersonItems` | hands and items in your view | freed |
@@ -69,6 +74,14 @@ remote one, and the local-only parts free themselves in `_ready`.
 
 The Player tells the World when it is the local one
 (`World.set_local_player`); `Main` passes that on to the HUD.
+
+Movement goes through `World/MovementReplicator` (one node, same path
+everywhere): clients' input batches up, one combined snapshot per client
+down. The server's `Player` is the real one; a client's own player is a
+prediction of it, and other players are drawn from snapshots. On a listen
+host, other players' bodies are simulated where the server says, while
+their `VisualRoot` and name plate are drawn through `PlayerSync` like on
+clients (so a burst of late inputs doesn't show as a stutter).
 
 ## Input
 
@@ -184,11 +197,12 @@ data in a plain state Dictionary, which fits this shape.
 
 | What | How |
 |---|---|
-| Menu, settings, Esc menu, HUD binding, controller, items, interaction, animator, sync maths, rendering, assets | `tests/test_local.tscn` (one process; modules in `tests/local/`) |
+| Menu, settings, dedicated-server config, Esc menu, HUD binding, controller, items, interaction, animator, sync maths, rendering, assets | `tests/test_local.tscn` (one process; modules in `tests/local/`) |
 | Joining, leaving, crashes, version check, full game | `tests/run_multiplayer_test.sh` |
 | Movement, look and animation as others see it | `tests/run_sync_test.sh` |
 | Smoking, drinking, dropping, picking up, late join | `tests/run_social_test.sh` |
 | 4 players over the LAN address | `tests/run_lan_test.sh` |
+| Dedicated server: 4 players, full server, clean stop | `tests/run_dedicated_test.sh` |
 | Everything above | `tests/run_all.sh` |
 
 The screenshot scenes (`item_shots`, `pose_shots`, `street_shots`) are for

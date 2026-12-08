@@ -2,7 +2,11 @@ class_name NetworkSession
 extends Node
 ## Session management. Runs as the autoload "Network".
 ##
-## Host-authoritative: the host owns the player roster. Clients ask to join
+## Host-authoritative: the host owns the player roster. The host is either a
+## player too (listen server, [method host]) or a headless dedicated server
+## that plays no character ([method host_dedicated]); everything else in the
+## game asks [method is_host] / [code]multiplayer.is_server()[/code] and works the same
+## for both. Clients ask to join
 ## with their name and game version; the host validates the request and is the
 ## only one that adds or removes roster entries and tells everyone else.
 ##
@@ -35,7 +39,11 @@ signal transport_closed
 
 enum State { OFFLINE, HOSTING, CONNECTING, CONNECTED }
 
+## Players in a listen-server session (the host included).
 const MAX_PLAYERS := 4
+## Upper limit for a dedicated server's player count. The world's
+## PlayerSpawner has four spawn points and spawn_limit 4; raise both together.
+const MAX_DEDICATED_PLAYERS := 4
 const MAX_NAME_LENGTH := 16
 const HOST_PEER_ID := 1
 ## Seconds a client may take to connect and be accepted.
@@ -44,6 +52,23 @@ const CONNECT_TIMEOUT_SEC := 8.0
 const REGISTER_TIMEOUT_SEC := 5.0
 ## Unresponsive peers are dropped within this many milliseconds.
 const PEER_TIMEOUT_MS := 8000
+## Channels for RPCs (the last argument of @rpc). Godot already keeps
+## reliable and unreliable messages apart; but unreliable *ordered* ones on
+## the same channel drop anything older than the newest that arrived, so
+## each stream of them gets its own: movement (inputs and snapshots) here,
+## voice chat later. Channel 0 is everything else.
+## (ENetMultiplayerPeer is created with Godot's default channel count, the
+## most ENet allows. Don't pass a count to create_server/create_client: it is
+## the total, including the channels Godot itself uses, and a small one there
+## silently dropped a third of the movement inputs.)
+const CHANNEL_MOVEMENT := 1
+## ENet packet compression, for benchmarking only (Main's --compression):
+## both ends must use the same. Off by default; see docs/DEDICATED_SERVER.md
+## for why.
+static var compression := ENetConnection.COMPRESS_NONE
+const CHANNEL_VOICE := 2
+## ENet's throttle measuring interval (its default); see _configure_peer.
+const THROTTLE_INTERVAL_MS := 5000
 ## How long a closing connection keeps running so final messages (like the
 ## host's goodbye) are delivered before the disconnect itself.
 const CLOSE_GRACE_SEC := 0.3
@@ -52,6 +77,8 @@ const REJECT_HANG_UP_SEC := 3.0
 
 var state := State.OFFLINE
 var local_player_name := ""
+## Most players this session accepts (the host counts on a listen server).
+var max_players := MAX_PLAYERS
 
 var _roster: Dictionary[int, String] = {}
 var _pending_peers: Dictionary[int, bool] = {}
@@ -63,9 +90,17 @@ var _connect_attempt := 0
 ## serviced until its final packets are out (see _close_transport).
 var _closing_peer: MultiplayerPeer
 var _closing_time_left := 0.0
+var _dedicated := false
 
 
 func _ready() -> void:
+	# Clients talk only to the server (every client message is an rpc_id to
+	# it; synchronizers and spawners belong to the server), so Godot's server
+	# relay is off. With it on, the server would forward any client's messages
+	# to the others, and its own "peer left" notices, sent while ENet delivers
+	# a batch of disconnects, fail for players whose disconnect is in the same
+	# batch ("Unable to send packet on channel 0, max channels: 0").
+	(multiplayer as SceneMultiplayer).server_relay = false
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connected_to_server.connect(_on_connected_to_server)
@@ -133,6 +168,11 @@ func is_host() -> bool:
 	return state == State.HOSTING
 
 
+## True on a dedicated server: hosting, with no player of its own.
+func is_dedicated_server() -> bool:
+	return state == State.HOSTING and _dedicated
+
+
 func is_in_session() -> bool:
 	return state == State.HOSTING or state == State.CONNECTED
 
@@ -148,19 +188,48 @@ func get_player_name(peer_id: int) -> String:
 	return _roster.get(peer_id, "")
 
 
-## Starts hosting on [param port]. Returns an error if the port can't be opened.
+## Starts hosting on [param port] as a player. Returns an error if the port
+## can't be opened.
 func host(port: int, player_name: String) -> Error:
 	leave()
-	var error := _start_server(port)
+	# The host is a player too, so MAX_PLAYERS - 1 remote players fit. One
+	# extra connection slot lets a would-be extra player connect just long
+	# enough to be told "the game is full"; ENet silently ignores connections
+	# beyond its limit, which would look like a network problem to that player.
+	var error := _start_server(port, MAX_PLAYERS, "*")
 	if error != OK:
 		_log("could not host on port %d: %s" % [port, error_string(error)])
 		return error
 	local_player_name = player_name
+	max_players = MAX_PLAYERS
+	_dedicated = false
 	_roster = {HOST_PEER_ID: player_name}
 	state = State.HOSTING
 	_log("hosting on port %d" % port)
 	session_started.emit()
 	player_joined.emit(HOST_PEER_ID, player_name)
+	return OK
+
+
+## Starts a dedicated server: hosts on [param port] (listening on
+## [param bind_address], "*" for all) for up to [param player_limit] players,
+## without a player of its own.
+func host_dedicated(port: int, player_limit: int, bind_address := "*") -> Error:
+	leave()
+	player_limit = clampi(player_limit, 1, MAX_DEDICATED_PLAYERS)
+	# One extra slot, as in host(), to tell a would-be extra player it's full.
+	var error := _start_server(port, player_limit + 1, bind_address)
+	if error != OK:
+		_log("could not host on %s:%d: %s" % [bind_address, port, error_string(error)])
+		return error
+	local_player_name = ""
+	max_players = player_limit
+	_dedicated = true
+	_roster.clear()
+	state = State.HOSTING
+	_log("dedicated server on %s:%d, up to %d players, version %s"
+			% [bind_address, port, player_limit, game_version()])
+	session_started.emit()
 	return OK
 
 
@@ -196,6 +265,7 @@ func leave() -> void:
 	_roster.clear()
 	_pending_peers.clear()
 	_disconnect_reason = ""
+	_dedicated = false
 
 
 # --- Host side ----------------------------------------------------------------
@@ -203,7 +273,7 @@ func leave() -> void:
 func _on_peer_connected(peer_id: int) -> void:
 	if state != State.HOSTING:
 		return
-	_set_peer_timeout(peer_id)
+	_configure_peer(peer_id)
 	_pending_peers[peer_id] = true
 	_log("peer %d connected, waiting for join request" % peer_id)
 	get_tree().create_timer(REGISTER_TIMEOUT_SEC).timeout.connect(func() -> void:
@@ -245,15 +315,15 @@ func _request_join(requested_name: String, version: String) -> void:
 	if version != game_version():
 		_reject(peer_id, "Version mismatch: host has %s, you have %s." % [game_version(), version])
 		return
-	if _roster.size() >= MAX_PLAYERS:
-		_reject(peer_id, "The game is full (%d players)." % MAX_PLAYERS)
+	if _roster.size() >= max_players:
+		_reject(peer_id, "The game is full (%d players)." % max_players)
 		return
 	var player_name := sanitize_player_name(requested_name)
 	if player_name.is_empty():
 		player_name = "Player %d" % (_roster.size() + 1)
 
 	_roster[peer_id] = player_name
-	_log("player %d joined as \"%s\" (%d/%d)" % [peer_id, player_name, _roster.size(), MAX_PLAYERS])
+	_log("player %d joined as \"%s\" (%d/%d)" % [peer_id, player_name, _roster.size(), max_players])
 	_accept_join.rpc_id(peer_id, _roster)
 	for other_id in multiplayer.get_peers():
 		if other_id != peer_id and _roster.has(other_id):
@@ -275,7 +345,7 @@ func _reject(peer_id: int, reason: String) -> void:
 # --- Client side --------------------------------------------------------------
 
 func _on_connected_to_server() -> void:
-	_set_peer_timeout(HOST_PEER_ID)
+	_configure_peer(HOST_PEER_ID)
 	_log("connected, sending join request")
 	_request_join.rpc_id(HOST_PEER_ID, local_player_name, game_version())
 
@@ -354,7 +424,7 @@ func _fail_connection(reason: String) -> void:
 
 
 func _log(message: String) -> void:
-	var role: String = ["offline", "host", "connecting", "client"][state]
+	var role: String = ["offline", "server" if _dedicated else "host", "connecting", "client"][state]
 	var peer := multiplayer.multiplayer_peer
 	var peer_id := 0
 	if peer != null and peer.get_connection_status() != MultiplayerPeer.CONNECTION_DISCONNECTED:
@@ -365,15 +435,13 @@ func _log(message: String) -> void:
 # --- Transport (ENet) ---------------------------------------------------------
 # The only ENet-specific code in the project.
 
-func _start_server(port: int) -> Error:
+func _start_server(port: int, max_clients: int, bind_address: String) -> Error:
 	var peer := ENetMultiplayerPeer.new()
-	# The host is a player too, so MAX_PLAYERS - 1 remote players fit. One
-	# extra connection slot lets a would-be 5th player connect just long enough
-	# to be told "the game is full"; ENet silently ignores connections beyond
-	# its limit, which would look like a network problem to that player.
-	var error := peer.create_server(port, MAX_PLAYERS)
+	peer.set_bind_ip(bind_address)
+	var error := peer.create_server(port, max_clients)
 	if error != OK:
 		return error
+	peer.host.compress(compression)
 	multiplayer.multiplayer_peer = peer
 	return OK
 
@@ -383,6 +451,7 @@ func _start_client(address: String, port: int) -> Error:
 	var error := peer.create_client(address, port)
 	if error != OK:
 		return error
+	peer.host.compress(compression)
 	multiplayer.multiplayer_peer = peer
 	return OK
 
@@ -424,12 +493,21 @@ func _kick(peer_id: int) -> void:
 		peer.disconnect_peer(peer_id)
 
 
-## Drops a silent peer after about PEER_TIMEOUT_MS instead of ENet's ~30 s default.
-## Can take longer: see "crashed player" in docs/KNOWN_ISSUES.md.
-func _set_peer_timeout(peer_id: int) -> void:
+## Per-connection ENet settings:
+## - drops a silent peer after about PEER_TIMEOUT_MS instead of ENet's ~30 s
+##   default (can take longer: see "crashed player" in docs/KNOWN_ISSUES.md);
+## - turns off ENet's packet throttle. Whenever the round trip time rises
+##   above its recent average, ENet starts discarding unreliable packets
+##   (movement inputs and snapshots) and only slowly stops again. Measured on
+##   one loaded machine: a client lost 23% of its snapshots with no real loss
+##   on the wire, and remote players stuttered. The game sends a few KB/s per
+##   player and replaces every snapshot within 50 ms, so there is nothing to
+##   gain from throttling.
+func _configure_peer(peer_id: int) -> void:
 	var peer := multiplayer.multiplayer_peer as ENetMultiplayerPeer
 	if peer == null:
 		return
 	var packet_peer := peer.get_peer(peer_id)
 	if packet_peer != null:
 		packet_peer.set_timeout(32, PEER_TIMEOUT_MS / 2, PEER_TIMEOUT_MS)
+		packet_peer.throttle_configure(THROTTLE_INTERVAL_MS, 2, 0)

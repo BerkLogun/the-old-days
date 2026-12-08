@@ -19,6 +19,27 @@ static func find(id: StringName) -> ItemDefinition:
 	return _by_id.get(id)
 
 
+## Position of [param id] in the catalog (-1 if unknown): a one-byte name for
+## it on the network. The catalog is the same list on every machine running
+## the same game version (Network checks the version on joining).
+static func index_of(id: StringName) -> int:
+	var catalog := _catalog()
+	for i in catalog.items.size():
+		if catalog.items[i].id == id:
+			return i
+	return -1
+
+
+## The definition at [param index] (see index_of), or null.
+static func at(index: int) -> ItemDefinition:
+	var catalog := _catalog()
+	return catalog.items[index] if index >= 0 and index < catalog.items.size() else null
+
+
+static func _catalog() -> ItemCatalog:
+	return load(PATH) as ItemCatalog
+
+
 ## The holdable item on number key [param slot], or null.
 static func in_slot(slot: int) -> ItemDefinition:
 	find(&"")  # make sure the catalog is loaded

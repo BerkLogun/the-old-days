@@ -5,13 +5,20 @@ will be dealt with, or why it is accepted.
 
 ## Open
 
-- **One engine path can still log "Unable to send packet" (not seen since
-  B3).** If two players' disconnects reach the host in the same network
-  update, Godot itself (its server relay, telling the others that a player
-  left) may send to the second leaver before it has processed that leave. The
-  game can't defer that; it is harmless. Not seen in 15 runs of the network
-  tests after the fix below; the tests no longer tolerate it, so it would
-  show up as a test failure.
+- **Movement traffic grows with the square of the player count.** Each
+  player's movement synchronizer sends every update once per other peer, through
+  the server's relay: with 4 players on a dedicated server that is ~240 packets
+  a second out and ~300 in (18.6 / 21.9 KB/s). Fine for 4; replaced in the
+  dedicated-server work's Phase 3/4 by server-authoritative movement and one
+  combined snapshot per player per tick.
+- **A release-build server logs "Attempt to disconnect a nonexistent
+  connection" when it stops** (one line per node the multiplayer API had
+  cached, `Signal: 'tree_exited', callable: ''`). Godot 4.7.2's release
+  template only; the debug template and the editor are silent. It comes after
+  the players have been told and the session is closed, and the exit code is
+  0; harmless. `tests/run_container_test.sh` lets exactly this line through
+  after "leaving the session" and fails on anything else.
+
 - **A crashed player is sometimes dropped late (~15 s instead of ~8 s).**
   Seen once in about 15 LAN test runs (its limit is 12 s, so that run fails).
   ENet checks for a timeout only when an unacknowledged packet is due to be
@@ -30,10 +37,30 @@ will be dealt with, or why it is accepted.
   not yet confirmed. Rerun `tests/run_sync_test.sh` on its own before
   suspecting a regression, and check the walkers' route is clear (B7's
   failure was a wall in their way, not load). Not looked at further in v0.2.
-- **Movement is client-authoritative.** Each player moves their own character
-  and the host does not check speed or position. Accepted: the game is for
-  friends, and it keeps movement lag-free. Host-validated interactions must
-  allow for the host seeing other players about 0.1 s in the past.
+- **Others are drawn in the past.** Movement is server-authoritative with
+  client prediction (NETWORKING.md), so your own movement is immediate, but
+  other players are drawn about 0.1 s behind the server (more on a jittery or
+  bursty connection, up to +0.4 s), and the server sees a player's inputs half
+  a round trip plus its jitter buffer late. Nothing compensates for that yet
+  (no lag compensation, by design for now): host-validated interactions keep
+  a 1 m allowance instead.
+- **Positions travel as 16-bit centimetres,** so a level must fit within
+  +-327 m of the origin (today: 64 m). A bigger world needs a different
+  scale or relative positions (the snapshot format in movement_replicator.gd).
+- **A player who stops can look a little short of where they stopped** for
+  up to a second, if the last 4 snapshots with their movement were all lost:
+  unchanged players are left out of snapshots until the next full one.
+- **No limit on packet size below ENet's own (32 MB).** Godot doesn't expose
+  ENet's maximum packet size; the server refuses malformed inputs and item
+  states whole and rate-limits requests, but a client can still send large
+  packets. Revisit if the server is ever public.
+- **A "lag switch" works a little.** A client that holds back its inputs and
+  then sends them all freezes, then hurries for up to 0.75 s to where it
+  would have been. It never gets further than real time allows. Accepted.
+- **Collisions between players are predicted with stale positions.** Your
+  machine predicts your movement against where it draws the others (in the
+  past); when you bump into someone moving, the server may disagree and your
+  view is corrected (eased over ~0.1 s). Rare in a walking game.
 - **Interactions: the host checks distance, not line of sight.** A modified
   client could pick something up through a wall within 3.4 m (reach, the
   item's size and the lag allowance). Accepted for a game among friends; add
@@ -141,6 +168,23 @@ will be dealt with, or why it is accepted.
   connecting, Esc still gives up and returns to the main menu.
 
 ## Fixed
+
+- **"Unable to send packet on channel 0, max channels: 0" when several
+  players left at once (Phase 6).** Seen on the VPS over the internet when
+  four players quit at the same moment. Godot's server relay told the others
+  that a player had left while ENet was still handing over a batch of
+  disconnects, so the notice to a player whose disconnect was in the same
+  batch failed (ENet frees a peer's channels when its disconnect arrives,
+  Godot drops the peer only when it handles the event). The relay is now off:
+  clients only ever talk to the server, so it did nothing else, and with it
+  off the server no longer forwards one client's messages to the others.
+
+- **A dedicated server stopped with SIGTERM didn't tell the players (Phase 6).**
+  Godot can't catch SIGTERM. The container's entrypoint
+  (`docker/server/entrypoint.sh`) turns it into the stop file, so
+  `docker stop` and a Coolify redeploy close the session cleanly: players see
+  "The host closed the game." and the server exits 0 within 1-2 s. A server
+  run by hand still needs `--stop-file` for this.
 
 - **Dropped items couldn't be picked up (v0.1).** `E` picks them up (B3).
 - **"Unable to send packet on channel N, max channels: 0" when players left

@@ -12,10 +12,11 @@ config_version=5
 
 config/name="The Old Days"
 config/description="A small multiplayer first-person hangout with friends."
-config/version="0.1.0"
+config/version="0.3.0"
 run/main_scene="res://game/core/main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://icon.svg"
+run/flush_stdout_on_print=true
 
 [audio]
 
@@ -25,6 +26,10 @@ buses/default_bus_layout="res://game/audio/bus_layout.tres"
 
 Network="*res://game/network/network.gd"
 Settings="*res://game/core/settings.gd"
+
+[debug]
+
+file_logging/enable_file_logging.dedicated_server=false
 
 [display]
 

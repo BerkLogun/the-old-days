@@ -20,10 +20,16 @@ port forwarding, CGNAT and the Tailscale / ZeroTier route.
 - Disconnects: leaving, crashing (dropped within ~8 s), a full game ("The game is full"),
   a wrong version, and the host closing the game ("The host closed the game.") all return
   players to the menu with a message; the host keeps running when clients leave.
-- Movement sync: each player owns their own movement and sends position, facing, head
-  pitch and grounded state 20 times a second (`PlayerSync`, a MultiplayerSynchronizer).
-  Everyone else draws them 100 ms in the past, blending between updates, so remote
-  players move smoothly; the host relays clients to each other.
+- Movement: server-authoritative with client prediction. Clients send numbered inputs
+  (30 batches a second, each input three times); the server simulates them with the same
+  rule and sends each client one snapshot 20 times a second; your own movement is
+  predicted and corrected if the server disagrees, everyone else is drawn ~100 ms in the
+  past, blending between snapshots (longer on a jittery connection) (`MovementReplicator`,
+  `ServerInputQueue`, `PlayerSync`; docs/NETWORKING.md).
+- Compact replication: snapshots list only players who moved, positions to 1 cm; inputs
+  and carried items travel as small byte arrays; movement has its own ENet channel; the
+  server rate-limits each client's requests (`RateLimiter`). About 2 KB/s per player at
+  the server while walking, 1 KB/s standing (docs/DEDICATED_SERVER.md).
 - Character from Blender (`Character_Player_Base`): a young man in a T-shirt and jeans,
   skinned to a humanoid Skeleton3D. `PlayerAnimator` poses the bones in code from actual
   movement: walk / run cycles with knee bend, jump, head and neck follow the look pitch,
@@ -101,17 +107,24 @@ port forwarding, CGNAT and the Tailscale / ZeroTier route.
 
 # Single-process tests (menu, hosting, player controller); exit code 0 = pass
 /Applications/Godot.app/Contents/MacOS/Godot --headless --path . res://tests/test_local.tscn
-# One module only (menu, sync, animator, controller, items, interaction, rendering, assets; files in tests/local/)
+# One module only (menu, server, sync, animator, controller, items, interaction, rendering, assets; files in tests/local/)
 /Applications/Godot.app/Contents/MacOS/Godot --headless --path . res://tests/test_local.tscn -- --only=items
+
+# Dedicated server (no player of its own; see docs/DEDICATED_SERVER.md)
+/Applications/Godot.app/Contents/MacOS/Godot --headless --path . -- --server
 
 # Multi-instance connection test (5 real processes, about a minute)
 tests/run_multiplayer_test.sh
 
-# The whole suite: the local test and the four network tests here (about 4 minutes)
+# The whole suite: the local test and the six network tests here (about 5 minutes)
 tests/run_all.sh
 
-# Movement / animation sync test (3 real processes, about 40 s)
+# Movement / animation sync test (3 real processes, about 20 s)
 tests/run_sync_test.sh
+
+# The same over bad connections: ~100 ms and ~200 ms round trip with jitter and 2% / 5%
+# loss, and Wi-Fi-style bursts, through tests/udp_impair.py (about a minute)
+tests/run_impairment_test.sh
 
 # Smoking / drinking / dropping / picking up (4 real processes incl. a late joiner, about 40 s)
 tests/run_social_test.sh
@@ -119,6 +132,16 @@ tests/run_social_test.sh
 # 4 players over this machine's LAN address: everyone walking and smoking/drinking,
 # a crash, a normal leave, a late join into the free slot, host closing (about 45 s)
 tests/run_lan_test.sh
+
+# A dedicated server with 4 players, a late joiner, a refused 5th, a clean stop (about 45 s)
+tests/run_dedicated_test.sh
+
+# Long run: a server with bots joining, leaving and crashing for N minutes, then checks for
+# leaks (nodes, objects, memory) and errors; "docker" runs the Linux ARM64 export in a container
+tests/soak_server.sh 60 docker
+
+# The server's container image as the VPS runs it: players join, docker stop closes cleanly
+tools/build_server_image.sh && tests/run_container_test.sh
 
 # Screenshots of the item animations, first and third person (opens a window)
 /Applications/Godot.app/Contents/MacOS/Godot --always-on-top --path . res://tests/item_shots.tscn -- --out=/tmp/shots
@@ -134,13 +157,15 @@ The screenshot scenes need their window visible: macOS stops drawing a covered w
 and the capture then waits forever, hence `--always-on-top`.
 
 Command-line options (after `--`): `--host`, `--join=ADDRESS`, `--port=PORT` (default 7777),
-`--name=NAME`, `--quit-after-seconds=N`.
+`--name=NAME`, `--quit-after-seconds=N`, `--server` (dedicated server; its options are in
+[docs/DEDICATED_SERVER.md](docs/DEDICATED_SERVER.md)).
 
 ## Releasing
 
 ```bash
 tools/export_release.sh           # build/TheOldDays-<version>-windows-x86_64.zip
 tools/export_release.sh --macos   # also build/TheOldDays-<version>-macos.zip
+tools/export_server.sh            # build/server/olddays-server.arm64 (Linux ARM64 dedicated server)
 ```
 
 - Needs the Godot 4.7.2 export templates (Editor > Manage Export Templates).
@@ -158,8 +183,9 @@ tools/export_release.sh --macos   # also build/TheOldDays-<version>-macos.zip
 - Over the internet: the host forwards UDP 7777 on their router, or everyone uses a
   private-network app (Tailscale / ZeroTier), which also works behind CGNAT. Details
   for players in `docs/PLAYING.md`.
-- Bandwidth is small: measured ~7 KB/s each way at the host with 4 players walking
-  and smoking (`tests/run_lan_test.sh` prints it).
+- Bandwidth: measured ~13.7 KB/s up and ~12.3 KB/s down at a listen host with 4 players
+  walking and smoking (ENet's own counters, 2026-12-08; the older "7 KB/s" was averaged
+  over a run that was mostly waiting). Dedicated server figures: docs/DEDICATED_SERVER.md.
 - Join addresses may be IPv4, IPv6 or host names (ENet resolves them). IPv6 play over
   the internet would avoid CGNAT, but is untested.
 - ENet code lives only in the "Transport" section of `game/network/network.gd`,
@@ -197,7 +223,8 @@ does, e.g. "Pick up the beer"), `interaction_check(player)` ("" or why not) and
 |---|---|
 | `game/` | The game, one folder per feature; each scene sits next to its script |
 | `game/core/` | App root (`main.tscn`): low-res 3D viewport + UI layer, menu/world switching, Esc menu; `Settings` autoload (saved preferences); `RenderProfile` (how the game looks on screen) |
-| `game/network/` | `Network` autoload (sessions, roster), `PlayerSpawner`, `PlayerSync` |
+| `game/network/` | `Network` autoload (sessions, roster), `PlayerSpawner`, `MovementReplicator` (inputs up, snapshots down), `ServerInputQueue`, `PlayerSync` (snapshot interpolation), `RateLimiter` |
+| `game/server/` | `DedicatedServer`: configuration, frame pacing, metrics and stop file of the headless dedicated server |
 | `game/player/` | Player (CharacterBody3D): character model, first-person hands, items, sync; `PlayerInput` (the only reader of keys and mouse for gameplay: intent, mouse capture); `PlayerAnimator` (poses the skeleton) |
 | `game/items/` | `ItemDefinition` (an item's rules, one `.tres` each) + `ItemCatalog`; `ItemHolder` (host-validated carried items and actions); `ItemModel` (base of item scenes); `FirstPersonItems` / `ThirdPersonItems` (from `HeldItemPresenter`); `DroppedItem` + spawner |
 | `game/items/<item>/` | One folder per item: definition (`.tres` + script), model scene + script; cigarette (and breathed-out smoke), beer, lighter |
@@ -210,8 +237,8 @@ does, e.g. "Pick up the beer"), `interaction_check(player)` ("" or why not) and
 | `assets/models/` | Exported `.glb` models |
 | `assets/materials/`, `assets/textures/` | Game materials (`M_*.tres` matched to Blender materials by name) and textures; also the greybox ground and smoke textures |
 | `assets/import/` | `model_post_import.gd`: maps materials and markers on every model import |
-| `tools/` | `export_assets.sh` (Blender → game), placeholder texture generator, `export_release.sh` |
-| `docs/` | `PLAYING.md`: the guide for players (shipped with the build); `ARCHITECTURE.md`: how the code fits together; `NETWORKING.md`: authority and replication; `ASSET_PIPELINE.md`: making models; `KNOWN_ISSUES.md` |
+| `tools/` | `export_assets.sh` (Blender → game), placeholder texture generator, `export_release.sh`, `export_server.sh` |
+| `docs/` | `PLAYING.md`: the guide for players (shipped with the build); `ARCHITECTURE.md`: how the code fits together; `NETWORKING.md`: authority and replication; `DEDICATED_SERVER.md`: the headless server; `ASSET_PIPELINE.md`: making models; `KNOWN_ISSUES.md` |
 | `tests/` | Single-process tests, multi-instance network / sync / social tests, screenshot scenes (items, character poses, street) |
 
 Building the level: an `ApartmentBlock` node is a whole building. Its letters say what each

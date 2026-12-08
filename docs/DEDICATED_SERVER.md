@@ -1,0 +1,341 @@
+# Dedicated server
+
+A headless build of the game that hosts a session without playing in it, so
+friends can meet on an always-on server (the Oracle Cloud VPS) instead of one
+of them hosting. The listen server (a player hosts from the menu) still works
+and uses the same gameplay code.
+
+Status (Phase 6 of the dedicated-server work): the server runs on the VPS in
+Docker, deployed through Coolify, at `92.5.57.199`, UDP port 7777 (see
+"Deployment"). Movement is server-authoritative with client prediction
+(NETWORKING.md).
+
+## Running it
+
+```bash
+# From the project, on this Mac (same tree as the clients, see "Same build")
+/Applications/Godot.app/Contents/MacOS/Godot --headless --path . -- --server
+
+# The Linux ARM64 release build for the VPS
+tools/export_server.sh                       # build/server/olddays-server.arm64
+./olddays-server.arm64 --headless            # a server build needs no --server
+
+# The container image (from that export), and the same pushed for the VPS
+tools/build_server_image.sh                  # olddays-server:<version>
+tools/build_server_image.sh --push           # ghcr.io/berklogun/olddays-server
+docker run -p 7777:7777/udp olddays-server:0.3.0
+```
+
+Clients join it like any host: Join, the server's address, port 7777.
+
+## Configuration
+
+Command line (after `--`) or environment variable; the command line wins.
+
+| Option | Environment | Default | Meaning |
+|---|---|---|---|
+| `--port` | `OLDDAYS_PORT` | 7777 | UDP port |
+| `--max-players` | `OLDDAYS_MAX_PLAYERS` | 4 | 1-4 (the level has 4 spawn points) |
+| `--bind` | `OLDDAYS_BIND` | `*` | address to listen on, `*` = all |
+| `--metrics-interval` | `OLDDAYS_METRICS_INTERVAL` | 60 | seconds between summary lines, 0 = off |
+| `--idle-fps` | `OLDDAYS_IDLE_FPS` | 10 | frame and physics rate while nobody is connected |
+| `--stop-file` | `OLDDAYS_STOP_FILE` | none | path; when it appears the server shuts down cleanly |
+
+A bad value stops the server at once with exit code 2 and a message; failing
+to open the port exits with code 1.
+
+## What it does differently
+
+- **No menus, HUD or drawing.** Main sees `--server` (or the
+  `dedicated_server` feature tag of a server export), hosts through a
+  `DedicatedServer` node (`game/server/dedicated_server.gd`) and loads the
+  world at the same node path as the clients (`Main/RetroScreen/GameViewport/World`):
+  RPCs and synchronizers address nodes by path, so this path must not change.
+- **No player of its own.** `Network.host_dedicated()`: the roster starts
+  empty, all four slots are for players, and `Network.is_dedicated_server()`
+  is true. Everything else asks `Network.is_host()` / `multiplayer.is_server()`
+  as before.
+- **Players without looks.** On the server a player keeps its collision
+  shape, items and position (reach checks and drops need them); its body,
+  skeleton animation, name plate and held-item models are removed
+  (`Player._strip_presentation`).
+- **Frame pacing.** Nothing is drawn, so frames only run the network and
+  gameplay: with players, capped at the physics rate (60); with nobody
+  connected, frames and physics drop to `idle-fps` (10). Connections are
+  still accepted within a frame or two.
+- **Logging.** Events (start, joins, leaves, refusals, stop) and one metrics
+  line per interval, to stdout. Stdout is flushed per line
+  (`application/run/flush_stdout_on_print`), so `docker logs` shows it live;
+  server builds write no log file of their own
+  (`debug/file_logging/enable_file_logging.dedicated_server=false`).
+- **Graceful stop.** Godot can't catch SIGTERM: on Linux and macOS it dies at
+  once (players see a timeout ~8 s later), and as PID 1 in a container it
+  ignores it until Docker kills it. The container's entrypoint
+  (`docker/server/entrypoint.sh`) turns SIGTERM into the stop file; the
+  server checks for it once a second,
+  tells every player "The host closed the game.", and exits with code 0.
+  A stop file left over from before a restart is removed at start.
+
+The metrics line (one per `--metrics-interval`, 4 players walking and smoking, the Linux ARM64 build in Docker):
+
+```
+[Server] players=4 fps=60 worst_ms=3.77/4.37 cpu=11.8 rss_mb=55.7 nodes=1280 objects=3075 resources=258 orphans=0 up_Bps=7335 down_Bps=4932 up_pps=94.6 down_pps=133.2 snapshot_payload_Bps=6160 input_payload_Bps=3240 snapshots_ps=80.0 batches_ps=120.0
+```
+
+| Field | Meaning |
+|---|---|
+| `fps` | frames in the last second (60 with players, 10 idle) |
+| `worst_ms` | the slowest frame of each second (process + physics), averaged over the interval / the slowest of all. A frame at 60 fps has 16.7 ms. Godot's `TIME_PROCESS` monitors hold the worst frame of the previous second, not the last frame's time, so this is not an average load |
+| `cpu` | the process's CPU time (all threads) over the interval, in % of one core, from `/proc/self/stat`; `n/a` where there is no `/proc` (macOS). This is the average load |
+| `rss_mb` | resident memory from `/proc` on Linux (Godot's own allocation counter elsewhere, which release builds don't keep) |
+| `nodes`, `objects`, `resources`, `orphans` | Godot's object counts; they come back to their idle values when everyone has left, and grow without end if something leaks |
+| `up_Bps`, `down_Bps`, `up_pps`, `down_pps` | ENet's count (payload and ENet headers, not UDP/IP headers) |
+| `*_payload_Bps`, `snapshots_ps`, `batches_ps` | the movement messages alone (see NETWORKING.md) |
+
+## Same build everywhere
+
+Clients and server must have the same `config/version` (the server refuses
+others, saying both versions) and the same scene tree: replication finds nodes
+by path. The test probes (`tests/social_probe.tscn`, `tests/sync_probe.tscn`)
+therefore put the game's Main at `/root/Main`, as `main.tscn` does, so probe
+clients can talk to the exported server.
+
+## Measurements
+
+All on the developer's M-series Mac unless noted; 4 players walking in circles
+and smoking (a drag every 3 s). CPU is of one core. The VPS itself, measured
+in Phase 6, needs less: see "Deployment".
+
+| | Listen host (before) | Dedicated server |
+|---|---|---|
+| Idle, nobody connected | 9-11 %, 145 fps | **0.4 %**, 10 fps |
+| 4 players | 17 % (host + 3 remote) | **9 %** (4 remote) |
+| Idle again after everyone left | 6.4 % | 0.5 % |
+| Nodes per player on the server | ~41 | ~6 |
+| Linux ARM64 release build in Docker, idle | 10.2 %, 92 MiB | **0.5 %, 73 MiB** |
+| Traffic at the server, 4 players | 13.7 KB/s up, 12.3 KB/s down, ~180 packets/s each way | 18.6 KB/s up, 21.9 KB/s down, 240 / 307 packets/s |
+| Server build size | — | 64 MB (the engine; game data is ~0.5 MB) |
+
+(The last row is Phase 2; Phase 3's numbers are below.) Traffic grew because all four players are now remote, and a player's movement
+synchronizer sends each update once per other peer through the server's relay
+(so traffic grows with the square of the player count). Phase 3/4 replaces this
+with the server sending one combined snapshot per player per tick.
+
+## Movement networking (Phase 3), measured
+
+Same setup as above: dedicated server on this Mac, 4 clients on the same
+machine walking in circles and smoking. Traffic is the server's ENet byte
+counters (UDP payload, no IP/UDP headers), the middle of three 10 s windows.
+CPU is the server process, of one core, over 30 s.
+
+| Configuration | Server sends | Server receives | Packets/s out / in | Server CPU |
+|---|---|---|---|---|
+| Phase 2 (client-owned movement, synchronizers) | 18.0 KB/s | 21.9 KB/s | 238 / 307 | 9 % |
+| **Phase 3 default: 60 Hz physics, 20 Hz snapshots** | **11.6 KB/s** | **7.2 KB/s** | **100 / 135** | **9.8 %** |
+| 60 Hz physics, 30 Hz snapshots | 16.7 KB/s | 7.3 KB/s | 139 / 136 | 9.8 % |
+| 60 Hz physics, 10 Hz snapshots | 6.5 KB/s | 7.3 KB/s | 61 / 135 | 9.6 % |
+| 30 Hz physics (snapshots every 2 ticks = 15 Hz) | 9.0 KB/s | 6.1 KB/s | 79 / 137 | 5.7 % |
+
+- Simulating 4 players' movement on the server costs about 45 µs per player
+  per tick (of which `move_and_slide` ~31 µs) and building/sending snapshots
+  about 150 µs per tick on average: a few percent of one core. Total CPU
+  did not change measurably from Phase 2. The VPS's cores are slower; not
+  measured there yet (Phase 5).
+- Movement quality (`tests/run_sync_test.sh`, remote players' fastest frame
+  and freezes, own prediction corrections) passed at every rate tried when
+  the drawing delay is two snapshot intervals: 20 Hz / 100 ms (default),
+  30 Hz / 67 ms, 10 Hz / 200 ms; and at 30 Hz physics. 10 Hz with the
+  default 100 ms delay fails (freezes): the delay must cover two intervals.
+- Choice: keep 60 Hz physics and 20 Hz snapshots. 30 Hz physics would save
+  about 40 % of the server's CPU and passed the tests; worth switching if the
+  VPS measurements in Phase 5 show CPU matters.
+
+Over bad connections (`tests/run_impairment_test.sh`, through
+`tests/udp_impair.py`; one-way latency / random extra delay / loss per
+direction), all checks pass, with no prediction corrections:
+
+| Profile | Result |
+|---|---|
+| 50 ms / 0-15 ms / 2 % | smooth, no catch-up frames, delay stays ~100 ms |
+| 100 ms / 0-30 ms / 5 % | passes; at most 2 catch-up frames per pair |
+| 20 ms, delivered in 200 ms bursts | smooth; drawing delay grows to ~200 ms |
+| 150 ms / 0-50 ms / 10 % (not in the suite) | passed 2 of 2 runs; ≤2 catch-up frames per pair, delay ~120-230 ms |
+
+Found and fixed on the way: ENet's packet throttle dropped up to 23 % of
+snapshots on loopback under load (now off), the snapshot timer sometimes
+sent two in a row (now whole ticks), and a fixed 3-tick server jitter
+buffer froze players on bursty connections (now adaptive).
+
+## Replication (Phase 4), measured
+
+Same setup; the server's ENet counters, middle 10 s window. "Walking": the
+clients walk in circles and smoke; "standing": they stand and smoke.
+
+| 4 players | Phase 3 sent / received | Phase 4 sent / received |
+|---|---|---|
+| Walking | 11.6 / 7.0 KB/s | **7.6 / 4.9 KB/s** (-34 % / -29 %) |
+| Standing | 11.6 / 7.1 KB/s | **4.4 / 3.8 KB/s** (-62 % / -47 %) |
+
+Where it came from (payload per message):
+- Snapshot: 114 → 77 bytes walking, 35 standing (16-bit positions to 1 cm,
+  16-bit yaw, 8-bit head pitch, 32-bit time; players who haven't moved for
+  4 snapshots left out except once a second).
+- Input batch: 47 → 17-27 bytes (values that repeat the previous input left
+  out).
+- Item state: 332 → 16 bytes per change (catalog index and the state's
+  values, instead of Godot's Dictionary encoding with its key strings),
+  sent to every other player on each light, drag, sip.
+- Headers (ENet + Godot's RPC) are ~13 bytes per packet; packets per second
+  did not change (100 out, 135 in): 20 snapshots/s and 30 input batches/s
+  per player. Fewer would add delay.
+
+ENet compression, both ends (`--compression=`, benchmarking only), walking:
+
+| Mode | Sent | Received | Server CPU |
+|---|---|---|---|
+| none | 7.6 KB/s | 4.9 KB/s | 6.7-7.3 % |
+| range coder | 6.9 KB/s (-9 %) | 4.7 KB/s (-5 %) | 7.1-7.2 % |
+| FastLZ / zlib / Zstandard | 7.6 KB/s (0-1 %) | 4.8-4.9 KB/s | 7.2-7.8 % |
+
+Kept off. The packets are small and already compact, so the dictionary
+coders find nothing; the range coder saves 0.7 KB/s, and costs the "wrong
+version" message: compression must match on both ends before the version
+check can even be read, so an older client would just time out.
+
+CPU figures on this Mac vary by +-1.5 points between identical runs (the
+Mac runs other apps); differences smaller than that are not real.
+
+## Resources and long runs (Phase 5), measured
+
+The Linux ARM64 release build in a Docker container on the developer's Mac
+(Docker Desktop's Linux VM), clients on the Mac itself. Not the VPS: its
+cores are slower and it is shared with other apps.
+
+| | Idle, nobody connected | 4 players walking and smoking |
+|---|---|---|
+| CPU (`/proc`, % of one core) | 0.4-0.6 % | 9.4-12.5 % once settled, 13.7 % average (18.4 % worst 30 s) during the soak below with the Mac busy |
+| Memory (RSS) | 51-61 MB | 55-58.5 MB |
+| `docker stats` memory | 49-71 MiB | 63-71 MiB |
+| Frame rate | 10 | 60 (55-59 while the Mac is busy) |
+| Slowest frame per second (`worst_ms`) | ~0.6 ms | 4-5 ms once settled, up to 320 ms while the bots start on the same Mac |
+
+60-minute soak (`tests/soak_server.sh 60 docker`): 150 joins and 150 leaves,
+38 of them bots killed with `kill -9` (the server notices by timeout), up to
+4 players at a time. **Passed:** everyone gone at the end, nodes back to 1255,
+no orphan nodes, objects 3018 → 3030 (they rise and fall with the player
+count, no trend over the hour), memory 61.4 → 56.6 MB (flat at 55-57 MB
+throughout, peak 58.5 MB), no errors in the log. The worst single frame,
+722 ms, came in the first minute while the bots started on the same Mac and
+the Docker VM was short of CPU; the server's own CPU then was 18 %.
+
+Where the memory and CPU go:
+- The memory is the engine's. The game's imported assets total 1.1 MB, and
+  the server has about 1,250 nodes, 1,100 of them collision shapes (the
+  street's static colliders); only the players' bodies run physics.
+  Exporting with Godot's "strip visuals" option (meshes and textures
+  replaced by placeholders on the server) was measured and not kept: idle
+  RSS 52.5 MB against 51.1 MB without it, binary 0.3 MB smaller.
+- CPU per player is the movement step (~45 µs) and the snapshot round
+  (~150 µs per tick for 4 players), measured in Phase 3. Physics at 30 Hz
+  instead of 60 saved about 40 % of the server's CPU in Phase 3; not applied
+  until it is measured on the VPS, since it changes how movement feels.
+
+Container limits for Phase 6, from these numbers: memory, about 4x the
+measured peak (256 MB) so a leak is stopped before it hurts the other apps
+on the VPS; CPU, none at first (a CPU limit throttles frames into hitches),
+to be revisited with VPS measurements.
+
+## Deployment (Phase 6)
+
+The server runs on the VPS as a Coolify application, from a prebuilt image;
+nothing is built on the VPS.
+
+- **Image:** `docker/server/Dockerfile`, Debian 12 slim with the Linux ARM64
+  export, 165 MB (the server binary is 67 MB of it). Runs as user `olddays`
+  (uid 10001). Settings through `OLDDAYS_*` environment variables, as above;
+  the image sets port 7777, metrics every 60 s and the stop file.
+- **Registry:** GitHub Container Registry, private:
+  `ghcr.io/berklogun/olddays-server`, tags `<version>-<commit>` (one per
+  build, what Coolify deploys), `<version>` and `latest`. Pushing from this
+  Mac needs `docker login ghcr.io` with a token that can write packages (the
+  `gh` login has it: `gh auth token | docker login ghcr.io -u BerkLogun
+  --password-stdin`). The VPS pulls with a read-only token, stored for root
+  (Coolify connects as root) by `sudo docker login ghcr.io`.
+- **Coolify** (admin.berkod.dev): project `olddays`, environment
+  `production`, application `olddays-server`, type Docker Image, on the
+  `localhost` server.
+  - Port mapping `7777:7777/udp`, exposed port 7777. No domain: the game
+    doesn't go through Traefik, and with no domain Coolify adds no proxy
+    labels.
+  - Healthcheck off (Coolify's checks are HTTP; the server is UDP only).
+  - Memory limit 256 MB, memory + swap 256 MB; no CPU limit.
+  - Restart policy `unless-stopped` (Coolify's default).
+  - With a host port mapped, Coolify can't do rolling updates: a redeploy
+    stops the old container (players are told the server closed) and
+    starts the new one. The server was unreachable for about 8 s.
+- **Updating:** commit, then `tools/build_server_image.sh --push`, set the
+  printed `<version>-<commit>` tag in Coolify (Configuration → Build & deploy
+  → Tag) and press Redeploy. Clients must have the same `config/version`.
+- **Logs:** Coolify → olddays-server → Runtime Logs, or on the VPS
+  `sudo docker logs <container>`; Docker rotates them (10 MB x 3).
+
+Measured on the VPS (Ampere, 2 cores shared with Coolify and another app),
+4 players on this Mac connected over the internet, walking and smoking:
+
+| | Idle | 4 players |
+|---|---|---|
+| CPU (`/proc`, % of one core) | 0.2-1.5 % | 2.7-4.0 % (`docker stats` 3.8-4.3 %) |
+| Memory (`docker stats`) | 39.5 MiB | 39.8-40.2 MiB of the 256 MiB limit |
+| Slowest frame per second | 1.6 ms | 2.3-2.7 ms (worst 6.8 ms) |
+| Frame rate | 10 | 60 |
+| Traffic sent / received | 0 | 7.3 / 4.9 KB/s, 94 / 133 packets/s |
+| VPS load average | 0.3 | 1.3 (both cores, everything on the VPS) |
+
+The VPS uses about a third of the CPU the same build took in Docker on the
+Mac (11-13 %): Docker Desktop's VM, shared with the bots, was the slow part.
+At this cost physics stays at 60 Hz; 30 Hz is not needed. `rss_mb` in the
+metrics line reads 84 MB in this image while `docker stats` shows 40 MiB:
+RSS counts the binary's file pages (46 MB), which the kernel shares and can
+drop; the server's own memory is the 40 MB anonymous part.
+
+Checked over the internet: four players join, see each other walk and smoke
+(each counted the same 36 drags), and leave at the same moment without an
+error; `docker stop` / redeploy close the session cleanly. Internet
+conditions (latency, loss, reconnects) are Phase 7.
+
+## The VPS (inspected read-only, 2026-12-08)
+
+Ubuntu 24.04.5 aarch64, 2 cores, 5.8 GB RAM, no swap, 89 GB disk free; about
+92 % CPU idle and 4.2 GB RAM available. Docker (systemd cgroup v2, overlayfs)
+already rotates container logs (`json-file`, 10 MB x 3, set globally in
+`/etc/docker/daemon.json`). Running: Coolify 4.7.10 (with its Postgres and
+Redis), Traefik 3.8 (`coolify-proxy`: TCP 80/443/8080, UDP 443), Coolify
+Sentinel, one app and its Postgres. UDP 7777 is free.
+
+Firewall: iptables INPUT allows 22, 80, 443 and then rejects; there is no ufw.
+Ports Docker publishes go through FORWARD (`DOCKER-USER` / `DOCKER-FORWARD`),
+not INPUT, so a published UDP port needs no host rule. Oracle's Security List
+allows UDP 7777 inbound (added in the cloud console, Phase 6). ICMP gets no
+answer, so `ping` doesn't work against the VPS.
+
+## Tests
+
+- `tests/local/test_server.gd` (in `tests/test_local.tscn`): configuration
+  parsing and defaults, dedicated hosting with no player, player limit, a
+  listen server afterwards.
+- `tests/run_dedicated_test.sh` (in `tests/run_all.sh`): a server and four
+  players; items, forged requests, the same state and drops everywhere,
+  movement relayed, a late joiner, a fifth player refused as full, the stop
+  file closing the session for everyone.
+- `tests/soak_server.sh [minutes] [docker]` (not in `run_all.sh`, it takes
+  long): the server alone for a minute, then four bot slots for the given
+  time, each bot staying 30-150 s and one in five killed instead of leaving,
+  then a minute empty. Fails if a player is still listed, nodes are not back
+  to the idle count, there are orphan nodes, objects grew by more than 100 or
+  memory by more than 10 MB, or the log has errors. Writes `metrics.csv`.
+  With `docker` the server is the Linux ARM64 export in a container.
+- `tests/run_container_test.sh [image]` (needs Docker; not in `run_all.sh`):
+  the container image as the VPS runs it: non-root user, two players
+  joining through the published port, `docker stop` telling them the server
+  closed and exiting 0 within 8 s, no errors (the release build's known
+  shutdown line aside, KNOWN_ISSUES.md).

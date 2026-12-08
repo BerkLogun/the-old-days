@@ -54,6 +54,11 @@ func get_interactions() -> InteractionService:
 	return $InteractionService as InteractionService
 
 
+## Player movement over the network (inputs up, snapshots down).
+func get_movement() -> MovementReplicator:
+	return $MovementReplicator as MovementReplicator
+
+
 ## Host only. Drops [param item_id] (in [param state]) from [param hand_position];
 ## it lands on whatever is below (ignoring players) and is shown to everyone.
 func drop_item(item_id: StringName, state: Dictionary, hand_position: Vector3, yaw: float) -> void:

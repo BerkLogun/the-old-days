@@ -10,6 +10,7 @@ extends Node
 ## Run in this order; modules that host a session free the port at the end.
 const MODULES: Array[String] = [
 	"res://tests/local/test_menu.gd",
+	"res://tests/local/test_server.gd",
 	"res://tests/local/test_player_sync.gd",
 	"res://tests/local/test_animator.gd",
 	"res://tests/local/test_player_controller.gd",

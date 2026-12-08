@@ -30,10 +30,15 @@ func _ready() -> void:
 		var parts := arg.trim_prefix("--").split("=", true, 1)
 		_options[parts[0]] = parts[1] if parts.size() > 1 else ""
 	_main = (load(MAIN_SCENE) as PackedScene).instantiate() as Main
-	add_child(_main)
+	# At /root/Main, like in the real game: RPCs and synchronizers address
+	# nodes by path, so a probe must match an exported build (the dedicated
+	# server) too. (The root is busy adding this probe: add it next frame.)
+	get_tree().root.add_child.call_deferred(_main)
 
 
 func _process(delta: float) -> void:
+	if not _main.is_inside_tree():
+		return
 	var players := _players()
 	if players == null:
 		return
@@ -55,11 +60,12 @@ func _players() -> Node:
 
 func _observe(player: Player, _delta: float) -> void:
 	var s: Dictionary = _stats.get_or_add(String(player.name), {
-		"last": player.global_position, "start": player.global_position,
+		"last": player.get_visual_position(), "start": player.get_visual_position(),
 		"moving_frames": 0, "stalled_frames": 0, "max_step": 0.0, "states": {},
 		"last_move_time": 0.0, "first_move_time": -1.0, "pending_stalls": 0, "max_speed": 0.0, "last_time": 0.0, "spikes": 0,
 	})
-	var step := Vector2(player.global_position.x - s.last.x, player.global_position.z - s.last.z).length()
+	var drawn := player.get_visual_position()
+	var step := Vector2(drawn.x - s.last.x, drawn.z - s.last.z).length()
 	var now := Time.get_ticks_usec() / 1_000_000.0
 	# Time between the moments the player actually sampled its position.
 	var real_delta: float = player.remote_sample_time - s.last_time
@@ -84,7 +90,7 @@ func _observe(player: Player, _delta: float) -> void:
 		s.last_move_time = now
 	elif s.first_move_time >= 0.0:
 		s.pending_stalls += 1  # only counted if the player moves again afterwards
-	s.last = player.global_position
+	s.last = drawn
 	s.states[PlayerAnimator.State.keys()[player.get_animation_state()]] = true
 
 
@@ -111,6 +117,22 @@ func _run_script() -> void:
 	await get_tree().create_timer((report_at_ms - Time.get_ticks_msec()) / 1000.0).timeout
 	me = _local_player()
 	print("[Probe self] id=%s final=%s yaw=%.3f" % [me.name, _fmt(me.global_position), me.rotation.y])
+	var stats := me.prediction_stats
+	print("[Probe prediction] corrections=%d max_error=%.3f replayed=%d" % [stats.corrections,
+			stats.max_error, stats.replayed])
+	var movement := _main.get_world().get_movement()
+	print("[Probe net] real_s=%.2f server_time=%.2f snapshots_sent=%d snapshots_received=%d physics_hz=%d" % [
+			Time.get_ticks_msec() / 1000.0, movement.server_time, movement.snapshots_sent,
+			movement.snapshots_received, Engine.physics_ticks_per_second])
+	print("[Probe inputs] sent=%d received=%d refused=%d" % [movement.batches_sent, movement.batches_received,
+			movement.batches_refused])
+	if multiplayer.is_server():
+		for player in _players().get_children():
+			var queue: ServerInputQueue = player.get("_inputs")
+			if player is Player and not player.is_local():
+				print("[Probe queue] peer=%s processed=%d received=%d starved_ticks=%d target=%d overflowed=%d refused=%d waiting=%d" % [
+						player.name, queue.last_processed, queue.last_received, queue.starved_ticks, queue.target,
+						queue.overflowed, queue.refused, queue.size()])
 	for peer in _stats:
 		var s: Dictionary = _stats[peer]
 		var player := _players().get_node_or_null(peer) as Player
@@ -119,10 +141,10 @@ func _run_script() -> void:
 			continue
 		var animator := player.get_node("VisualRoot") as PlayerAnimator
 		var ratio := float(s.stalled_frames) / maxf(1.0, float(s.moving_frames))
-		print("[Probe saw] peer=%s moved=%.2f max_step=%.3f max_speed=%.2f spikes=%d stall=%.3f states=%s yaw=%.3f head_pitch=%.3f final=%s" % [
+		print("[Probe saw] peer=%s moved=%.2f max_step=%.3f max_speed=%.2f spikes=%d stall=%.3f states=%s yaw=%.3f head_pitch=%.3f delay=%.3f final=%s" % [
 			peer, s.start.distance_to(player.global_position), s.max_step, s.max_speed, s.spikes, ratio,
 			",".join(PackedStringArray(s.states.keys())), player.rotation.y, animator.look_pitch,
-			_fmt(player.global_position)])
+			(player.get_node("PlayerSync") as PlayerSync).get_delay(), _fmt(player.global_position)])
 	await get_tree().create_timer(2.0).timeout
 	_main.quit()
 
