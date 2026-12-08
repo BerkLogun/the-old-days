@@ -1,0 +1,191 @@
+class_name DedicatedServer
+extends Node
+## Runs this game as a headless dedicated server: hosts a session without a
+## player of its own and keeps the machine's work to what the players need.
+##
+## Started by Main when the command line has [code]--server[/code] or the build is
+## a dedicated-server export (feature tag "dedicated_server"). Gameplay is the
+## same code as on a listen server; this node only adds what a server running
+## unattended for days needs:
+##
+## - Configuration from the command line or environment variables (the command
+##   line wins), see [constant OPTIONS].
+## - Frame pacing. Nothing is drawn, so frames exist only to run the network
+##   and gameplay. With players: capped at the physics rate. Empty: frames and
+##   physics drop to [code]idle-fps[/code], so an idle server costs next to nothing
+##   but still answers new connections within a frame or two.
+## - A one-line summary every [code]metrics-interval[/code] seconds (players, frame
+##   time, memory, traffic), instead of per-event or per-frame logging.
+## - Graceful stop. Godot can't catch SIGTERM, so a container entrypoint creates
+##   [code]stop-file[/code] when asked to stop; the server checks for it once a second,
+##   then emits [signal stop_requested] (Main closes the session, which tells
+##   every player the server closed, and exits).
+
+## Emitted when the server should shut down (stop file seen).
+signal stop_requested(reason: String)
+
+## Option name -> [environment variable, default]. Command line: --name=value.
+const OPTIONS := {
+	"port": ["OLDDAYS_PORT", 7777],
+	"max-players": ["OLDDAYS_MAX_PLAYERS", 4],
+	"bind": ["OLDDAYS_BIND", "*"],
+	"metrics-interval": ["OLDDAYS_METRICS_INTERVAL", 60.0],
+	"idle-fps": ["OLDDAYS_IDLE_FPS", 10],
+	"stop-file": ["OLDDAYS_STOP_FILE", ""],
+}
+const STOP_CHECK_SECONDS := 1.0
+
+var config := {}
+
+var _physics_rate := 60
+var _metrics_started_ms := 0
+
+
+## True if this process should run as a dedicated server.
+static func is_requested(options: Dictionary) -> bool:
+	return options.has("server") or OS.has_feature("dedicated_server")
+
+
+## The environment variables named in [constant OPTIONS] that are set.
+static func read_environment() -> Dictionary:
+	var found := {}
+	for option: String in OPTIONS:
+		var variable: String = OPTIONS[option][0]
+		if OS.has_environment(variable):
+			found[variable] = OS.get_environment(variable)
+	return found
+
+
+## Settings from [param options] (command line) over [param environment] over
+## the defaults. On a bad value the result has an "error" entry instead.
+static func config_from(options: Dictionary, environment: Dictionary) -> Dictionary:
+	var result := {}
+	for option: String in OPTIONS:
+		var variable: String = OPTIONS[option][0]
+		var default: Variant = OPTIONS[option][1]
+		var text := ""
+		if options.has(option):
+			text = str(options[option])
+		elif environment.has(variable):
+			text = str(environment[variable])
+		else:
+			result[option] = default
+			continue
+		text = text.strip_edges()
+		match typeof(default):
+			TYPE_INT:
+				if not text.is_valid_int():
+					return {"error": "%s must be a whole number, got \"%s\"." % [option, text]}
+				result[option] = text.to_int()
+			TYPE_FLOAT:
+				if not text.is_valid_float():
+					return {"error": "%s must be a number, got \"%s\"." % [option, text]}
+				result[option] = text.to_float()
+			_:
+				result[option] = text
+	if result.port < 1 or result.port > 65535:
+		return {"error": "port must be 1-65535, got %d." % result.port}
+	if result["max-players"] < 1 or result["max-players"] > NetworkSession.MAX_DEDICATED_PLAYERS:
+		return {"error": "max-players must be 1-%d, got %d."
+				% [NetworkSession.MAX_DEDICATED_PLAYERS, result["max-players"]]}
+	if result["idle-fps"] < 1:
+		return {"error": "idle-fps must be at least 1."}
+	if result["metrics-interval"] < 0.0:
+		return {"error": "metrics-interval can't be negative."}
+	if String(result.bind).is_empty():
+		result.bind = "*"
+	return result
+
+
+## Starts hosting with [param settings] (from [method config_from]).
+func start(settings: Dictionary) -> Error:
+	config = settings
+	_physics_rate = Engine.physics_ticks_per_second
+	var stop_file: String = config["stop-file"]
+	if not stop_file.is_empty() and FileAccess.file_exists(stop_file):
+		# Left over from before a restart (the container's /tmp survives one).
+		DirAccess.remove_absolute(stop_file)
+	var error := Network.host_dedicated(config.port, config["max-players"], config.bind)
+	if error != OK:
+		return error
+	Network.player_joined.connect(_on_players_changed.unbind(2))
+	Network.player_left.connect(_on_players_changed.unbind(1))
+	_on_players_changed()
+	if not stop_file.is_empty():
+		_add_timer(STOP_CHECK_SECONDS, _check_stop_file)
+	if config["metrics-interval"] > 0.0:
+		_add_timer(config["metrics-interval"], _print_metrics)
+		_metrics_started_ms = Time.get_ticks_msec()
+	_log("started (pid %d): idle %d fps, active %d fps, metrics every %s s, stop file %s" % [
+			OS.get_process_id(), config["idle-fps"], _physics_rate, config["metrics-interval"],
+			stop_file if not stop_file.is_empty() else "none"])
+	return OK
+
+
+## True while no player is connected (the server is idling).
+func is_idle() -> bool:
+	return Network.get_player_ids().is_empty()
+
+
+func _on_players_changed() -> void:
+	var rate: int = config["idle-fps"] if is_idle() else _physics_rate
+	if Engine.max_fps == rate:
+		return
+	# Physics runs at the frame rate's pace when idle too: with nobody there
+	# nothing moves, and 60 physics steps a second would be wasted.
+	Engine.physics_ticks_per_second = rate
+	Engine.max_fps = rate
+	_log("%s: %d fps" % ["idle" if is_idle() else "active", rate])
+
+
+func _check_stop_file() -> void:
+	var stop_file: String = config["stop-file"]
+	if FileAccess.file_exists(stop_file):
+		DirAccess.remove_absolute(stop_file)
+		_log("stopping: stop file %s found" % stop_file)
+		stop_requested.emit("stop file")
+
+
+func _print_metrics() -> void:
+	var seconds := maxf((Time.get_ticks_msec() - _metrics_started_ms) / 1000.0, 0.001)
+	_metrics_started_ms = Time.get_ticks_msec()
+	var line := "players=%d fps=%d frame_ms=%.2f physics_ms=%.2f rss_mb=%.1f nodes=%d" % [
+		Network.get_player_ids().size(), Engine.get_frames_per_second(),
+		Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
+		Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
+		resident_memory_mb(), Performance.get_monitor(Performance.OBJECT_NODE_COUNT)]
+	var peer := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if peer != null and peer.host != null:
+		var host := peer.host
+		line += " up_Bps=%d down_Bps=%d up_pps=%.1f down_pps=%.1f" % [
+			host.pop_statistic(ENetConnection.HOST_TOTAL_SENT_DATA) / seconds,
+			host.pop_statistic(ENetConnection.HOST_TOTAL_RECEIVED_DATA) / seconds,
+			host.pop_statistic(ENetConnection.HOST_TOTAL_SENT_PACKETS) / seconds,
+			host.pop_statistic(ENetConnection.HOST_TOTAL_RECEIVED_PACKETS) / seconds]
+	_log(line)
+
+
+## Memory the process really uses (resident set), in MiB. Read from Linux's
+## /proc (release builds don't track Godot's own allocations); elsewhere the
+## engine's figure, which debug builds have.
+static func resident_memory_mb() -> float:
+	var status := FileAccess.open("/proc/self/status", FileAccess.READ)
+	if status != null:
+		while not status.eof_reached():
+			var line := status.get_line()
+			if line.begins_with("VmRSS:"):
+				return line.split(":")[1].strip_edges().to_int() / 1024.0  # "123456 kB"
+	return Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0
+
+
+func _add_timer(seconds: float, callback: Callable) -> Timer:
+	var timer := Timer.new()
+	timer.wait_time = seconds
+	timer.autostart = true
+	timer.timeout.connect(callback)
+	add_child(timer)
+	return timer
+
+
+func _log(message: String) -> void:
+	print("[Server] %s" % message)

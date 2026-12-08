@@ -13,6 +13,10 @@ extends CharacterBody3D
 ## from PlayerSync (position, yaw, head pitch, grounded) and animates the
 ## body from how fast it is actually moving.
 ##
+## On a dedicated server every player is remote and nobody looks at them: the
+## body, its animation, the name plate and held-item models are removed, and
+## only position and facing are kept (interactions and drops use them).
+##
 ## Local smoothness: physics runs at a fixed 60 Hz with physics interpolation
 ## enabled (project setting). The camera is top-level and positioned every
 ## rendered frame from the interpolated body position, while its rotation comes
@@ -69,8 +73,11 @@ var remote_sample_time := 0.0
 func _ready() -> void:
 	_yaw = rotation.y
 	_camera_pivot.position.y = eye_height
-	_name_plate.text = player_name
-	_apply_shirt_color()
+	if Network.is_dedicated_server():
+		_strip_presentation()
+	else:
+		_name_plate.text = player_name
+		_apply_shirt_color()
 	# The spawner sets our start transform before we enter the tree; don't
 	# interpolate from the origin to it.
 	reset_physics_interpolation()
@@ -93,7 +100,8 @@ func _ready() -> void:
 		if _world != null:
 			_world.set_local_player(self)
 	else:
-		($ThirdPersonItems as ThirdPersonItems).setup(_items)
+		if _visual_root != null:
+			($ThirdPersonItems as ThirdPersonItems).setup(_items)
 		$InteractionController.queue_free()
 		$Interactor.queue_free()
 		_input.queue_free()
@@ -161,8 +169,9 @@ func get_hand_position() -> Vector3:
 
 
 ## Current movement animation state (for tests and future gameplay).
+## Always IDLE on a dedicated server, which doesn't animate.
 func get_animation_state() -> PlayerAnimator.State:
-	return _visual_root.state
+	return _visual_root.state if _visual_root != null else PlayerAnimator.State.IDLE
 
 
 ## True if this machine controls this player.
@@ -231,8 +240,11 @@ func _update_remote(delta: float) -> void:
 		var state := _sync.sample(remote_sample_time)
 		global_position = state.position
 		rotation.y = state.yaw
-		_visual_root.set_look_pitch(state.pitch)
+		_pitch = state.pitch
 		on_floor = state.on_floor
+	if _visual_root == null:
+		return
+	_visual_root.set_look_pitch(_pitch)
 	if delta > 0.0:
 		var moved := Vector2(global_position.x - _last_remote_position.x,
 				global_position.z - _last_remote_position.z).length()
@@ -240,6 +252,15 @@ func _update_remote(delta: float) -> void:
 		_remote_speed = lerpf(_remote_speed, moved / delta, clampf(10.0 * delta, 0.0, 1.0))
 	_last_remote_position = global_position
 	_visual_root.update_locomotion(_remote_speed, on_floor, delta)
+
+
+## Dedicated server: drops everything that only exists to be seen.
+func _strip_presentation() -> void:
+	for node: Node in [_visual_root, _name_plate, $ThirdPersonItems]:
+		remove_child(node)
+		node.free()
+	_visual_root = null
+	_name_plate = null
 
 
 func _apply_shirt_color() -> void:

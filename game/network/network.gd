@@ -2,7 +2,11 @@ class_name NetworkSession
 extends Node
 ## Session management. Runs as the autoload "Network".
 ##
-## Host-authoritative: the host owns the player roster. Clients ask to join
+## Host-authoritative: the host owns the player roster. The host is either a
+## player too (listen server, [method host]) or a headless dedicated server
+## that plays no character ([method host_dedicated]); everything else in the
+## game asks [method is_host] / [code]multiplayer.is_server()[/code] and works the same
+## for both. Clients ask to join
 ## with their name and game version; the host validates the request and is the
 ## only one that adds or removes roster entries and tells everyone else.
 ##
@@ -35,7 +39,11 @@ signal transport_closed
 
 enum State { OFFLINE, HOSTING, CONNECTING, CONNECTED }
 
+## Players in a listen-server session (the host included).
 const MAX_PLAYERS := 4
+## Upper limit for a dedicated server's player count. The world's
+## PlayerSpawner has four spawn points and spawn_limit 4; raise both together.
+const MAX_DEDICATED_PLAYERS := 4
 const MAX_NAME_LENGTH := 16
 const HOST_PEER_ID := 1
 ## Seconds a client may take to connect and be accepted.
@@ -52,6 +60,8 @@ const REJECT_HANG_UP_SEC := 3.0
 
 var state := State.OFFLINE
 var local_player_name := ""
+## Most players this session accepts (the host counts on a listen server).
+var max_players := MAX_PLAYERS
 
 var _roster: Dictionary[int, String] = {}
 var _pending_peers: Dictionary[int, bool] = {}
@@ -63,6 +73,7 @@ var _connect_attempt := 0
 ## serviced until its final packets are out (see _close_transport).
 var _closing_peer: MultiplayerPeer
 var _closing_time_left := 0.0
+var _dedicated := false
 
 
 func _ready() -> void:
@@ -133,6 +144,11 @@ func is_host() -> bool:
 	return state == State.HOSTING
 
 
+## True on a dedicated server: hosting, with no player of its own.
+func is_dedicated_server() -> bool:
+	return state == State.HOSTING and _dedicated
+
+
 func is_in_session() -> bool:
 	return state == State.HOSTING or state == State.CONNECTED
 
@@ -148,19 +164,48 @@ func get_player_name(peer_id: int) -> String:
 	return _roster.get(peer_id, "")
 
 
-## Starts hosting on [param port]. Returns an error if the port can't be opened.
+## Starts hosting on [param port] as a player. Returns an error if the port
+## can't be opened.
 func host(port: int, player_name: String) -> Error:
 	leave()
-	var error := _start_server(port)
+	# The host is a player too, so MAX_PLAYERS - 1 remote players fit. One
+	# extra connection slot lets a would-be extra player connect just long
+	# enough to be told "the game is full"; ENet silently ignores connections
+	# beyond its limit, which would look like a network problem to that player.
+	var error := _start_server(port, MAX_PLAYERS, "*")
 	if error != OK:
 		_log("could not host on port %d: %s" % [port, error_string(error)])
 		return error
 	local_player_name = player_name
+	max_players = MAX_PLAYERS
+	_dedicated = false
 	_roster = {HOST_PEER_ID: player_name}
 	state = State.HOSTING
 	_log("hosting on port %d" % port)
 	session_started.emit()
 	player_joined.emit(HOST_PEER_ID, player_name)
+	return OK
+
+
+## Starts a dedicated server: hosts on [param port] (listening on
+## [param bind_address], "*" for all) for up to [param player_limit] players,
+## without a player of its own.
+func host_dedicated(port: int, player_limit: int, bind_address := "*") -> Error:
+	leave()
+	player_limit = clampi(player_limit, 1, MAX_DEDICATED_PLAYERS)
+	# One extra slot, as in host(), to tell a would-be extra player it's full.
+	var error := _start_server(port, player_limit + 1, bind_address)
+	if error != OK:
+		_log("could not host on %s:%d: %s" % [bind_address, port, error_string(error)])
+		return error
+	local_player_name = ""
+	max_players = player_limit
+	_dedicated = true
+	_roster.clear()
+	state = State.HOSTING
+	_log("dedicated server on %s:%d, up to %d players, version %s"
+			% [bind_address, port, player_limit, game_version()])
+	session_started.emit()
 	return OK
 
 
@@ -196,6 +241,7 @@ func leave() -> void:
 	_roster.clear()
 	_pending_peers.clear()
 	_disconnect_reason = ""
+	_dedicated = false
 
 
 # --- Host side ----------------------------------------------------------------
@@ -245,15 +291,15 @@ func _request_join(requested_name: String, version: String) -> void:
 	if version != game_version():
 		_reject(peer_id, "Version mismatch: host has %s, you have %s." % [game_version(), version])
 		return
-	if _roster.size() >= MAX_PLAYERS:
-		_reject(peer_id, "The game is full (%d players)." % MAX_PLAYERS)
+	if _roster.size() >= max_players:
+		_reject(peer_id, "The game is full (%d players)." % max_players)
 		return
 	var player_name := sanitize_player_name(requested_name)
 	if player_name.is_empty():
 		player_name = "Player %d" % (_roster.size() + 1)
 
 	_roster[peer_id] = player_name
-	_log("player %d joined as \"%s\" (%d/%d)" % [peer_id, player_name, _roster.size(), MAX_PLAYERS])
+	_log("player %d joined as \"%s\" (%d/%d)" % [peer_id, player_name, _roster.size(), max_players])
 	_accept_join.rpc_id(peer_id, _roster)
 	for other_id in multiplayer.get_peers():
 		if other_id != peer_id and _roster.has(other_id):
@@ -354,7 +400,7 @@ func _fail_connection(reason: String) -> void:
 
 
 func _log(message: String) -> void:
-	var role: String = ["offline", "host", "connecting", "client"][state]
+	var role: String = ["offline", "server" if _dedicated else "host", "connecting", "client"][state]
 	var peer := multiplayer.multiplayer_peer
 	var peer_id := 0
 	if peer != null and peer.get_connection_status() != MultiplayerPeer.CONNECTION_DISCONNECTED:
@@ -365,13 +411,10 @@ func _log(message: String) -> void:
 # --- Transport (ENet) ---------------------------------------------------------
 # The only ENet-specific code in the project.
 
-func _start_server(port: int) -> Error:
+func _start_server(port: int, max_clients: int, bind_address: String) -> Error:
 	var peer := ENetMultiplayerPeer.new()
-	# The host is a player too, so MAX_PLAYERS - 1 remote players fit. One
-	# extra connection slot lets a would-be 5th player connect just long enough
-	# to be told "the game is full"; ENet silently ignores connections beyond
-	# its limit, which would look like a network problem to that player.
-	var error := peer.create_server(port, MAX_PLAYERS)
+	peer.set_bind_ip(bind_address)
+	var error := peer.create_server(port, max_clients)
 	if error != OK:
 		return error
 	multiplayer.multiplayer_peer = peer

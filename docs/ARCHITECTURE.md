@@ -9,7 +9,7 @@ and textures: [ASSET_PIPELINE.md](ASSET_PIPELINE.md).
 
 - **Feature folders.** `game/<feature>/` holds the scenes and scripts of one
   feature side by side (`player/`, `items/`, `interaction/`, `world/`, `ui/`,
-  `network/`, `audio/`, `core/`). An item gets its own folder under `items/`.
+  `network/`, `server/`, `audio/`, `core/`). An item gets its own folder under `items/`.
 - **Rules apart from looks.** Code that decides (may I light this? is that
   within reach?) never draws or plays anything; code that shows things only
   listens. `ItemHolder` decides, `HeldItemPresenter` and the item models show.
@@ -48,6 +48,11 @@ root
 
 `Main` owns the switching: main menu ⇄ world, the Esc menu, the HUD. It is the
 only code that reacts to `Network.session_started / session_ended`.
+
+On a dedicated server (`--server`, docs/DEDICATED_SERVER.md) the tree is the
+same except that Main also has a `DedicatedServer` child, the UI layer stays
+empty and nothing is drawn. The World keeps its path: RPCs and synchronizers
+address nodes by path, so it must match the clients'.
 
 ## The player
 
@@ -184,11 +189,12 @@ data in a plain state Dictionary, which fits this shape.
 
 | What | How |
 |---|---|
-| Menu, settings, Esc menu, HUD binding, controller, items, interaction, animator, sync maths, rendering, assets | `tests/test_local.tscn` (one process; modules in `tests/local/`) |
+| Menu, settings, dedicated-server config, Esc menu, HUD binding, controller, items, interaction, animator, sync maths, rendering, assets | `tests/test_local.tscn` (one process; modules in `tests/local/`) |
 | Joining, leaving, crashes, version check, full game | `tests/run_multiplayer_test.sh` |
 | Movement, look and animation as others see it | `tests/run_sync_test.sh` |
 | Smoking, drinking, dropping, picking up, late join | `tests/run_social_test.sh` |
 | 4 players over the LAN address | `tests/run_lan_test.sh` |
+| Dedicated server: 4 players, full server, clean stop | `tests/run_dedicated_test.sh` |
 | Everything above | `tests/run_all.sh` |
 
 The screenshot scenes (`item_shots`, `pose_shots`, `street_shots`) are for

@@ -15,7 +15,13 @@ extends Node
 ##   │   └── GameViewport (SubViewport) <- world scene lives here
 ##   └── UI (CanvasLayer)               <- HUD and menus live here (full resolution)
 ##
+## Dedicated server: with --server (or in a dedicated-server export) Main
+## shows no menu or HUD and draws nothing; it hosts through a DedicatedServer
+## node and loads the world at the same node path as on every client (RPCs and
+## synchronizers address nodes by path). See docs/DEDICATED_SERVER.md.
+##
 ## Command line (after "--"), for testing several instances quickly:
+##   --server               run as a dedicated server (options: DedicatedServer.OPTIONS)
 ##   --host                 host immediately
 ##   --join=ADDRESS         join ADDRESS immediately
 ##   --port=PORT            port for --host / --join (default 7777)
@@ -35,6 +41,7 @@ var _menu: MainMenu
 var _world: World
 var _hud: Hud
 var _pause_menu: PauseMenu
+var _server: DedicatedServer
 
 @onready var _retro_screen: SubViewportContainer = %RetroScreen
 @onready var _game_viewport: SubViewport = %GameViewport
@@ -44,14 +51,33 @@ var _pause_menu: PauseMenu
 func _ready() -> void:
 	# Closing the window goes through quit() so the session ends cleanly.
 	get_tree().auto_accept_quit = false
+	var options := parse_options(OS.get_cmdline_user_args())
+	if options.has("quit-after-seconds"):
+		get_tree().create_timer(float(options["quit-after-seconds"])).timeout.connect(quit)
+	if DedicatedServer.is_requested(options):
+		_start_dedicated_server(options)
+		return
 	_retro_screen.resized.connect(_update_render_scale)
 	apply_render_profile()
 	Network.session_started.connect(_on_session_started)
 	Network.connection_failed.connect(_on_connection_failed)
 	Network.session_ended.connect(_on_session_ended)
 	show_main_menu()
-	_apply_command_line(OS.get_cmdline_user_args())
+	_apply_command_line(options)
 
+
+## Command-line arguments ("--name=value" or "--flag") as a Dictionary.
+static func parse_options(args: PackedStringArray) -> Dictionary:
+	var options := {}
+	for arg in args:
+		var parts := arg.trim_prefix("--").split("=", true, 1)
+		options[parts[0]] = parts[1] if parts.size() > 1 else ""
+	return options
+
+
+## True when running as a dedicated server.
+func is_dedicated_server() -> bool:
+	return _server != null
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
@@ -60,6 +86,8 @@ func _notification(what: int) -> void:
 
 ## Leaves any session, lets the goodbye reach the other players, then exits.
 func quit() -> void:
+	if _server != null:
+		print("[Server] shutting down")
 	Network.leave()
 	if Network.is_closing():
 		await Network.transport_closed
@@ -67,7 +95,8 @@ func quit() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not event.is_action_pressed("ui_cancel") or Network.state == NetworkSession.State.OFFLINE:
+	if _server != null or not event.is_action_pressed("ui_cancel") \
+			or Network.state == NetworkSession.State.OFFLINE:
 		return
 	get_viewport().set_input_as_handled()
 	if _menu != null:
@@ -165,17 +194,41 @@ func _join(player_name: String, address: String, port: int) -> void:
 
 func _load_world() -> void:
 	_unload_world()
-	# HUD first: the host's own player is created as soon as the world loads,
-	# and looks the HUD up. Under the menu, so the "Connecting..." menu covers it.
-	_hud = HUD_SCENE.instantiate() as Hud
-	_ui.add_child(_hud)
-	_ui.move_child(_hud, 0)
+	if _server == null:
+		# HUD first: the host's own player is created as soon as the world loads,
+		# and looks the HUD up. Under the menu, so the "Connecting..." menu covers it.
+		_hud = HUD_SCENE.instantiate() as Hud
+		_ui.add_child(_hud)
+		_ui.move_child(_hud, 0)
 	_world = WORLD_SCENE.instantiate() as World
 	# Before adding it: the host's own player appears while the world enters the tree.
 	_world.local_player_changed.connect(_on_local_player_changed)
 	_game_viewport.add_child(_world)
-	_retro_screen.visible = true
-	_game_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	if _server == null:
+		_retro_screen.visible = true
+		_game_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+
+
+## Hosts as a dedicated server, or exits with an error code (so a supervisor
+## such as Docker restarts it or shows the failure).
+func _start_dedicated_server(options: Dictionary) -> void:
+	_retro_screen.visible = false
+	_game_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	var config := DedicatedServer.config_from(options, DedicatedServer.read_environment())
+	if config.has("error"):
+		printerr("[Server] bad configuration: %s" % config.error)
+		get_tree().quit(2)
+		return
+	_server = DedicatedServer.new()
+	_server.name = "DedicatedServer"
+	add_child(_server)
+	_server.stop_requested.connect(quit.unbind(1))
+	var error := _server.start(config)
+	if error != OK:
+		printerr("[Server] could not start: %s" % error_string(error))
+		get_tree().quit(1)
+		return
+	_load_world()
 
 
 func _unload_world() -> void:
@@ -234,18 +287,12 @@ func _update_render_scale() -> void:
 		_retro_screen.stretch_shrink = render_profile.shrink_for(height)
 
 
-func _apply_command_line(args: PackedStringArray) -> void:
-	var options := {}
-	for arg in args:
-		var parts := arg.trim_prefix("--").split("=", true, 1)
-		options[parts[0]] = parts[1] if parts.size() > 1 else ""
+func _apply_command_line(options: Dictionary) -> void:
 	var player_name := NetworkSession.sanitize_player_name(options.get("name", "Player"))
 	var port := MainMenu.parse_port(options.get("port", str(MainMenu.DEFAULT_PORT)))
 	if port < 0:
 		push_error("Invalid --port; using %d." % MainMenu.DEFAULT_PORT)
 		port = MainMenu.DEFAULT_PORT
-	if options.has("quit-after-seconds"):
-		get_tree().create_timer(float(options["quit-after-seconds"])).timeout.connect(quit)
 	if options.has("host"):
 		_host(player_name, port)
 	elif options.has("join"):

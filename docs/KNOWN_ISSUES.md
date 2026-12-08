@@ -5,6 +5,17 @@ will be dealt with, or why it is accepted.
 
 ## Open
 
+- **Movement traffic grows with the square of the player count.** Each
+  player's movement synchronizer sends every update once per other peer, through
+  the server's relay: with 4 players on a dedicated server that is ~240 packets
+  a second out and ~300 in (18.6 / 21.9 KB/s). Fine for 4; replaced in the
+  dedicated-server work's Phase 3/4 by server-authoritative movement and one
+  combined snapshot per player per tick.
+- **Godot can't catch SIGTERM.** A dedicated server killed with SIGTERM (or
+  `docker stop`) exits without telling the players, who then see a timeout.
+  Use the stop file (`--stop-file`, docs/DEDICATED_SERVER.md); the container
+  entrypoint will create it on SIGTERM.
+
 - **One engine path can still log "Unable to send packet" (not seen since
   B3).** If two players' disconnects reach the host in the same network
   update, Godot itself (its server relay, telling the others that a player
