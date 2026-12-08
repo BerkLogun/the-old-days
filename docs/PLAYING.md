@@ -2,7 +2,8 @@ THE OLD DAYS - how to play
 ==========================
 
 A small hangout game for 2 to 4 friends: walk around the old neighbourhood,
-smoke a cigarette, have a beer. One person hosts, the others join.
+smoke a cigarette, have a beer. Everyone joins the always-on server, or one
+person hosts and the others join.
 
 
 STARTING THE GAME
@@ -38,6 +39,19 @@ CONTROLS
 
 Everyone has one cigarette, a lighter and one beer. The bottom of the screen
 always shows what the keys do right now.
+
+
+PLAYING ON THE SERVER (easiest)
+-------------------------------
+
+There is an always-on server on the internet. Nobody has to host and nobody
+needs router settings.
+
+1. Type your name.
+2. Under Host IP type 92.5.57.199 (port 7777) and click Join.
+
+Up to 4 players at once. The server runs one version of the game: if it says
+"Version mismatch", get the copy that matches.
 
 
 PLAYING ON THE SAME NETWORK (same house / same Wi-Fi)
@@ -102,6 +116,7 @@ IF SOMETHING GOES WRONG
   "Version mismatch: host has ..., you have ..."
         Someone has an older or newer copy; everyone needs the same one.
   "The host closed the game."
-        The host quit; someone else can host.
+        The host quit; someone else can host. On the server: it is being
+        updated, join again in a minute.
   "Lost connection to the host."
         The host's game or internet stopped.
