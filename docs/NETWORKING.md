@@ -10,9 +10,9 @@ Setting up a game with friends: [PLAYING.md](PLAYING.md).
   join; or a headless dedicated server is peer 1 without a player and up to 4
   join ([DEDICATED_SERVER.md](DEDICATED_SERVER.md)). Code that decides asks
   `multiplayer.is_server()`, so it runs the same on both. Godot's high-level
-  multiplayer (SceneMultiplayer) over ENet, UDP port 7777 by default. The host
-  relays clients' messages to each other (Godot's server relay), so clients
-  only ever talk to the host.
+  multiplayer (SceneMultiplayer) over ENet, UDP port 7777 by default. Clients
+  only ever talk to the host; Godot's server relay (which would forward one
+  client's messages to the others) is off.
 - **The host decides everything.** The roster, who exists, where everyone is,
   what everyone carries, what lies on the ground, every use of the world: the
   host checks it and changes it, and the result replicates to everyone.

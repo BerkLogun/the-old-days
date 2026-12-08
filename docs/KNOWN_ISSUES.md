@@ -11,18 +11,14 @@ will be dealt with, or why it is accepted.
   a second out and ~300 in (18.6 / 21.9 KB/s). Fine for 4; replaced in the
   dedicated-server work's Phase 3/4 by server-authoritative movement and one
   combined snapshot per player per tick.
-- **Godot can't catch SIGTERM.** A dedicated server killed with SIGTERM (or
-  `docker stop`) exits without telling the players, who then see a timeout.
-  Use the stop file (`--stop-file`, docs/DEDICATED_SERVER.md); the container
-  entrypoint will create it on SIGTERM.
+- **A release-build server logs "Attempt to disconnect a nonexistent
+  connection" when it stops** (one line per node the multiplayer API had
+  cached, `Signal: 'tree_exited', callable: ''`). Godot 4.7.2's release
+  template only; the debug template and the editor are silent. It comes after
+  the players have been told and the session is closed, and the exit code is
+  0; harmless. `tests/run_container_test.sh` lets exactly this line through
+  after "leaving the session" and fails on anything else.
 
-- **One engine path can still log "Unable to send packet" (not seen since
-  B3).** If two players' disconnects reach the host in the same network
-  update, Godot itself (its server relay, telling the others that a player
-  left) may send to the second leaver before it has processed that leave. The
-  game can't defer that; it is harmless. Not seen in 15 runs of the network
-  tests after the fix below; the tests no longer tolerate it, so it would
-  show up as a test failure.
 - **A crashed player is sometimes dropped late (~15 s instead of ~8 s).**
   Seen once in about 15 LAN test runs (its limit is 12 s, so that run fails).
   ENet checks for a timeout only when an unacknowledged packet is due to be
@@ -172,6 +168,23 @@ will be dealt with, or why it is accepted.
   connecting, Esc still gives up and returns to the main menu.
 
 ## Fixed
+
+- **"Unable to send packet on channel 0, max channels: 0" when several
+  players left at once (Phase 6).** Seen on the VPS over the internet when
+  four players quit at the same moment. Godot's server relay told the others
+  that a player had left while ENet was still handing over a batch of
+  disconnects, so the notice to a player whose disconnect was in the same
+  batch failed (ENet frees a peer's channels when its disconnect arrives,
+  Godot drops the peer only when it handles the event). The relay is now off:
+  clients only ever talk to the server, so it did nothing else, and with it
+  off the server no longer forwards one client's messages to the others.
+
+- **A dedicated server stopped with SIGTERM didn't tell the players (Phase 6).**
+  Godot can't catch SIGTERM. The container's entrypoint
+  (`docker/server/entrypoint.sh`) turns it into the stop file, so
+  `docker stop` and a Coolify redeploy close the session cleanly: players see
+  "The host closed the game." and the server exits 0 within 1-2 s. A server
+  run by hand still needs `--stop-file` for this.
 
 - **Dropped items couldn't be picked up (v0.1).** `E` picks them up (B3).
 - **"Unable to send packet on channel N, max channels: 0" when players left

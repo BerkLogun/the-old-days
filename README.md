@@ -140,6 +140,9 @@ tests/run_dedicated_test.sh
 # leaks (nodes, objects, memory) and errors; "docker" runs the Linux ARM64 export in a container
 tests/soak_server.sh 60 docker
 
+# The server's container image as the VPS runs it: players join, docker stop closes cleanly
+tools/build_server_image.sh && tests/run_container_test.sh
+
 # Screenshots of the item animations, first and third person (opens a window)
 /Applications/Godot.app/Contents/MacOS/Godot --always-on-top --path . res://tests/item_shots.tscn -- --out=/tmp/shots
 

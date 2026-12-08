@@ -5,9 +5,10 @@ friends can meet on an always-on server (the Oracle Cloud VPS) instead of one
 of them hosting. The listen server (a player hosts from the menu) still works
 and uses the same gameplay code.
 
-Status (Phase 4 of the dedicated-server work): the server mode, its ARM64
-build and its tests exist, and movement is server-authoritative with client
-prediction (NETWORKING.md). Docker/Coolify deployment is Phase 6.
+Status (Phase 6 of the dedicated-server work): the server runs on the VPS in
+Docker, deployed through Coolify, at `92.5.57.199`, UDP port 7777 (see
+"Deployment"). Movement is server-authoritative with client prediction
+(NETWORKING.md).
 
 ## Running it
 
@@ -18,6 +19,11 @@ prediction (NETWORKING.md). Docker/Coolify deployment is Phase 6.
 # The Linux ARM64 release build for the VPS
 tools/export_server.sh                       # build/server/olddays-server.arm64
 ./olddays-server.arm64 --headless            # a server build needs no --server
+
+# The container image (from that export), and the same pushed for the VPS
+tools/build_server_image.sh                  # olddays-server:<version>
+tools/build_server_image.sh --push           # ghcr.io/berklogun/olddays-server
+docker run -p 7777:7777/udp olddays-server:0.3.0
 ```
 
 Clients join it like any host: Join, the server's address, port 7777.
@@ -64,8 +70,9 @@ to open the port exits with code 1.
   (`debug/file_logging/enable_file_logging.dedicated_server=false`).
 - **Graceful stop.** Godot can't catch SIGTERM: on Linux and macOS it dies at
   once (players see a timeout ~8 s later), and as PID 1 in a container it
-  ignores it until Docker kills it. The container entrypoint (Phase 6) will
-  turn SIGTERM into the stop file; the server checks for it once a second,
+  ignores it until Docker kills it. The container's entrypoint
+  (`docker/server/entrypoint.sh`) turns SIGTERM into the stop file; the
+  server checks for it once a second,
   tells every player "The host closed the game.", and exits with code 0.
   A stop file left over from before a restart is removed at start.
 
@@ -96,8 +103,8 @@ clients can talk to the exported server.
 ## Measurements
 
 All on the developer's M-series Mac unless noted; 4 players walking in circles
-and smoking (a drag every 3 s). CPU is of one core. The VPS's Ampere cores are
-slower: expect higher numbers there (not measured yet).
+and smoking (a drag every 3 s). CPU is of one core. The VPS itself, measured
+in Phase 6, needs less: see "Deployment".
 
 | | Listen host (before) | Dedicated server |
 |---|---|---|
@@ -238,6 +245,64 @@ measured peak (256 MB) so a leak is stopped before it hurts the other apps
 on the VPS; CPU, none at first (a CPU limit throttles frames into hitches),
 to be revisited with VPS measurements.
 
+## Deployment (Phase 6)
+
+The server runs on the VPS as a Coolify application, from a prebuilt image;
+nothing is built on the VPS.
+
+- **Image:** `docker/server/Dockerfile`, Debian 12 slim with the Linux ARM64
+  export, 165 MB (the server binary is 67 MB of it). Runs as user `olddays`
+  (uid 10001). Settings through `OLDDAYS_*` environment variables, as above;
+  the image sets port 7777, metrics every 60 s and the stop file.
+- **Registry:** GitHub Container Registry, private:
+  `ghcr.io/berklogun/olddays-server`, tags `<version>-<commit>` (one per
+  build, what Coolify deploys), `<version>` and `latest`. Pushing from this
+  Mac needs `docker login ghcr.io` with a token that can write packages (the
+  `gh` login has it: `gh auth token | docker login ghcr.io -u BerkLogun
+  --password-stdin`). The VPS pulls with a read-only token, stored for root
+  (Coolify connects as root) by `sudo docker login ghcr.io`.
+- **Coolify** (admin.berkod.dev): project `olddays`, environment
+  `production`, application `olddays-server`, type Docker Image, on the
+  `localhost` server.
+  - Port mapping `7777:7777/udp`, exposed port 7777. No domain: the game
+    doesn't go through Traefik, and with no domain Coolify adds no proxy
+    labels.
+  - Healthcheck off (Coolify's checks are HTTP; the server is UDP only).
+  - Memory limit 256 MB, memory + swap 256 MB; no CPU limit.
+  - Restart policy `unless-stopped` (Coolify's default).
+  - With a host port mapped, Coolify can't do rolling updates: a redeploy
+    stops the old container (players are told the server closed) and
+    starts the new one. The server was unreachable for about 8 s.
+- **Updating:** commit, then `tools/build_server_image.sh --push`, set the
+  printed `<version>-<commit>` tag in Coolify (Configuration → Build & deploy
+  → Tag) and press Redeploy. Clients must have the same `config/version`.
+- **Logs:** Coolify → olddays-server → Runtime Logs, or on the VPS
+  `sudo docker logs <container>`; Docker rotates them (10 MB x 3).
+
+Measured on the VPS (Ampere, 2 cores shared with Coolify and another app),
+4 players on this Mac connected over the internet, walking and smoking:
+
+| | Idle | 4 players |
+|---|---|---|
+| CPU (`/proc`, % of one core) | 0.2-1.5 % | 2.7-4.0 % (`docker stats` 3.8-4.3 %) |
+| Memory (`docker stats`) | 39.5 MiB | 39.8-40.2 MiB of the 256 MiB limit |
+| Slowest frame per second | 1.6 ms | 2.3-2.7 ms (worst 6.8 ms) |
+| Frame rate | 10 | 60 |
+| Traffic sent / received | 0 | 7.3 / 4.9 KB/s, 94 / 133 packets/s |
+| VPS load average | 0.3 | 1.3 (both cores, everything on the VPS) |
+
+The VPS uses about a third of the CPU the same build took in Docker on the
+Mac (11-13 %): Docker Desktop's VM, shared with the bots, was the slow part.
+At this cost physics stays at 60 Hz; 30 Hz is not needed. `rss_mb` in the
+metrics line reads 84 MB in this image while `docker stats` shows 40 MiB:
+RSS counts the binary's file pages (46 MB), which the kernel shares and can
+drop; the server's own memory is the 40 MB anonymous part.
+
+Checked over the internet: four players join, see each other walk and smoke
+(each counted the same 36 drags), and leave at the same moment without an
+error; `docker stop` / redeploy close the session cleanly. Internet
+conditions (latency, loss, reconnects) are Phase 7.
+
 ## The VPS (inspected read-only, 2026-12-08)
 
 Ubuntu 24.04.5 aarch64, 2 cores, 5.8 GB RAM, no swap, 89 GB disk free; about
@@ -249,8 +314,9 @@ Sentinel, one app and its Postgres. UDP 7777 is free.
 
 Firewall: iptables INPUT allows 22, 80, 443 and then rejects; there is no ufw.
 Ports Docker publishes go through FORWARD (`DOCKER-USER` / `DOCKER-FORWARD`),
-not INPUT, so a published UDP port needs no host rule; Oracle's Security List
-(cloud console) must still allow UDP 7777 inbound. Not checked yet.
+not INPUT, so a published UDP port needs no host rule. Oracle's Security List
+allows UDP 7777 inbound (added in the cloud console, Phase 6). ICMP gets no
+answer, so `ping` doesn't work against the VPS.
 
 ## Tests
 
@@ -268,3 +334,8 @@ not INPUT, so a published UDP port needs no host rule; Oracle's Security List
   to the idle count, there are orphan nodes, objects grew by more than 100 or
   memory by more than 10 MB, or the log has errors. Writes `metrics.csv`.
   With `docker` the server is the Linux ARM64 export in a container.
+- `tests/run_container_test.sh [image]` (needs Docker; not in `run_all.sh`):
+  the container image as the VPS runs it: non-root user, two players
+  joining through the published port, `docker stop` telling them the server
+  closed and exiting 0 within 8 s, no errors (the release build's known
+  shutdown line aside, KNOWN_ISSUES.md).
