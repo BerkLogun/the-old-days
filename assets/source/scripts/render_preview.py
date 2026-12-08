@@ -30,7 +30,7 @@ def bounds():
 	lo = Vector((1e9, 1e9, 1e9))
 	hi = -lo
 	for obj in bpy.context.scene.objects:
-		if obj.type != "MESH":
+		if obj.type != "MESH" or obj.hide_render:
 			continue
 		for v in obj.data.vertices:
 			p = obj.matrix_world @ v.co
@@ -39,6 +39,12 @@ def bounds():
 			lo = Vector(map(min, lo, p))
 			hi = Vector(map(max, hi, p))
 	return lo, hi
+
+
+def hide_colliders():
+	for obj in bpy.context.scene.objects:
+		if obj.type == "MESH" and obj.name.endswith("-convcolonly"):
+			obj.hide_render = True
 
 
 def setup():
@@ -66,6 +72,7 @@ def setup():
 
 
 def main():
+	hide_colliders()
 	cam = setup()
 	lo, hi = bounds()
 	centre = (lo + hi) * 0.5

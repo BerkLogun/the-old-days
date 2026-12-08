@@ -106,10 +106,11 @@ class Canvas:
 			if glyph is None:
 				cx += 3 * scale
 				continue
+			top = y - (2 * scale * tall if ch in ACCENTED_ABOVE else 0)
 			for row, bits in enumerate(glyph):
 				for col, bit in enumerate(bits):
 					if bit == "#":
-						self.rect(cx + col * scale, y + row * scale * tall, scale, scale * tall, color)
+						self.rect(cx + col * scale, top + row * scale * tall, scale, scale * tall, color)
 			cx += (len(glyph[0]) + spacing) * scale
 		return cx - x - spacing * scale
 
@@ -149,6 +150,7 @@ def srgb(hex_color: str):
 	return tuple(int(hex_color[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
 
 
+ACCENTED_ABOVE = "ĞİÖÜ"
 FONT = {
 	"A": [".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"],
 	"B": ["####.", "#...#", "#...#", "####.", "#...#", "#...#", "####."],
@@ -171,6 +173,30 @@ FONT = {
 	"%": ["##..#", "##.#.", "..#..", ".#...", "#.##.", "...##", "....."],
 	".": [".", ".", ".", ".", ".", ".", "#"],
 	"-": ["...", "...", "...", "###", "...", "...", "..."],
+	"C": [".###.", "#...#", "#....", "#....", "#....", "#...#", ".###."],
+	"F": ["#####", "#....", "#....", "####.", "#....", "#....", "#...."],
+	"J": ["..###", "...#.", "...#.", "...#.", "...#.", "#..#.", ".##.."],
+	"K": ["#...#", "#..#.", "#.#..", "##...", "#.#..", "#..#.", "#...#"],
+	"M": ["#...#", "##.##", "#.#.#", "#.#.#", "#...#", "#...#", "#...#"],
+	"U": ["#...#", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."],
+	"V": ["#...#", "#...#", "#...#", "#...#", "#...#", ".#.#.", "..#.."],
+	"Y": ["#...#", "#...#", ".#.#.", "..#..", "..#..", "..#..", "..#.."],
+	"Z": ["#####", "....#", "...#.", "..#..", ".#...", "#....", "#####"],
+	"2": [".###.", "#...#", "....#", "...#.", "..#..", ".#...", "#####"],
+	"4": ["...#.", "..##.", ".#.#.", "#..#.", "#####", "...#.", "...#."],
+	"6": [".###.", "#....", "#....", "####.", "#...#", "#...#", ".###."],
+	"7": ["#####", "....#", "...#.", "..#..", ".#...", ".#...", ".#..."],
+	"8": [".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###."],
+	"9": [".###.", "#...#", "#...#", ".####", "....#", "....#", ".###."],
+	"/": ["....#", "...#.", "...#.", "..#..", ".#...", ".#...", "#...."],
+	# Turkish capitals. Dots and breves sit above the letter (ACCENTED_ABOVE: drawn two
+	# rows higher, so leave room); cedillas hang one row below it.
+	"Ç": [".###.", "#...#", "#....", "#....", "#....", "#...#", ".###.", "..#.."],
+	"Ş": [".####", "#....", "#....", ".###.", "....#", "....#", "####.", "..#.."],
+	"Ğ": ["#...#", ".###.", ".###.", "#...#", "#....", "#.###", "#...#", "#...#", ".###."],
+	"İ": [".#.", "...", "###", ".#.", ".#.", ".#.", ".#.", ".#.", "###"],
+	"Ö": [".#.#.", ".....", ".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."],
+	"Ü": [".#.#.", ".....", "#...#", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."],
 }
 
 
@@ -452,3 +478,214 @@ def bone_socket(name: str, rig, bone: str, location):
 def smoothstep(edge0: float, edge1: float, x: float) -> float:
 	t = min(max((x - edge0) / (edge1 - edge0), 0.0), 1.0)
 	return t * t * (3.0 - 2.0 * t)
+
+
+# --- Architecture: meshes built face by face ---------------------------------------
+#
+# Buildings and street pieces are mostly flat faces. Builder collects polygons, each
+# with a texture mapping and a material, and makes one flat-shaded object. A face's
+# texture coordinates come from where it lies on its plane, in metres, as seen from
+# outside: u to the right, v up (for floors and tops: u along +X, v along +Y).
+
+# Outward direction of a face -> (u axis, v axis) seen from outside.
+_FACE_AXES = {
+	"-y": ((1.0, 0.0, 0.0), (0.0, 0.0, 1.0)),
+	"+y": ((-1.0, 0.0, 0.0), (0.0, 0.0, 1.0)),
+	"+x": ((0.0, 1.0, 0.0), (0.0, 0.0, 1.0)),
+	"-x": ((0.0, -1.0, 0.0), (0.0, 0.0, 1.0)),
+	"+z": ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0)),
+	"-z": ((1.0, 0.0, 0.0), (0.0, -1.0, 0.0)),
+}
+
+
+class Tile:
+	"""A texture that repeats every metres (a tileable texture with its own material).
+	Faces of neighbouring pieces line up when the piece size is a multiple of it."""
+
+	def __init__(self, metres: float, offset=(0.0, 0.0)):
+		self.metres = metres
+		self.offset = offset
+
+	def __call__(self, u, v, bounds):
+		return (u / self.metres + self.offset[0], v / self.metres + self.offset[1])
+
+
+class Stretch:
+	"""The face's extent mapped onto an atlas rectangle (u0, v0, u1, v1)."""
+
+	def __init__(self, rect, turn=False):
+		self.rect = rect
+		self.turn = turn  # picture turned a quarter: its width runs up the face
+
+	def __call__(self, u, v, bounds):
+		s = (u - bounds[0]) / max(bounds[2] - bounds[0], 1e-6)
+		t = (v - bounds[1]) / max(bounds[3] - bounds[1], 1e-6)
+		if self.turn:
+			s, t = t, 1.0 - s
+		u0, v0, u1, v1 = self.rect
+		return (u0 + (u1 - u0) * s, v0 + (v1 - v0) * t)
+
+
+class Area:
+	"""A fixed area of the face's plane, (u0, v0)-(u1, v1) in metres, mapped onto an
+	atlas rectangle: faces cut out of one surface keep one continuous picture."""
+
+	def __init__(self, rect, area):
+		self.rect = rect
+		self.area = area
+
+	def __call__(self, u, v, bounds):
+		a0, b0, a1, b1 = self.area
+		u0, v0, u1, v1 = self.rect
+		return (u0 + (u1 - u0) * (u - a0) / (a1 - a0), v0 + (v1 - v0) * (v - b0) / (b1 - b0))
+
+
+class Sides:
+	"""Different mappings by which way a face looks: Sides(default, {"+z": top})."""
+
+	def __init__(self, default, by_side):
+		self.default = default
+		self.by_side = by_side
+
+	def for_side(self, side):
+		return self.by_side.get(side, self.default)
+
+
+class Builder:
+	"""Collects polygons and makes one flat-shaded mesh object with them.
+	Materials are given once; faces refer to them by index."""
+
+	def __init__(self, *materials):
+		self.materials = list(materials)
+		self.faces = []  # (points, mapper, material index)
+
+	def poly(self, points, mapper, mat=0, facing=None):
+		"""A polygon; points counter-clockwise seen from outside, or give facing
+		(an outward direction) to have them turned round when needed."""
+		from mathutils import Vector
+		points = [Vector(p) for p in points]
+		if facing is not None and _newell(points).dot(Vector(facing)) < 0.0:
+			points.reverse()
+		self.faces.append((points, mapper, mat))
+
+	def quad(self, a, b, c, d, mapper, mat=0):
+		self.poly((a, b, c, d), mapper, mat)
+
+	def box(self, lo, hi, mapper, mat=0, sides=None, skip=""):
+		"""An axis-aligned box from corner lo to hi. sides: {"-y": (mapper, mat)}
+		for faces that differ; skip: faces to leave out ("-z +y"), e.g. ones that
+		sit against something."""
+		x0, y0, z0 = lo
+		x1, y1, z1 = hi
+		quads = {
+			"-y": ((x0, y0, z0), (x1, y0, z0), (x1, y0, z1), (x0, y0, z1)),
+			"+y": ((x1, y1, z0), (x0, y1, z0), (x0, y1, z1), (x1, y1, z1)),
+			"+x": ((x1, y0, z0), (x1, y1, z0), (x1, y1, z1), (x1, y0, z1)),
+			"-x": ((x0, y1, z0), (x0, y0, z0), (x0, y0, z1), (x0, y1, z1)),
+			"+z": ((x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)),
+			"-z": ((x0, y1, z0), (x1, y1, z0), (x1, y0, z0), (x0, y0, z0)),
+		}
+		skipped = skip.split()
+		for side, points in quads.items():
+			if side in skipped:
+				continue
+			m, k = (sides or {}).get(side, (mapper, mat))
+			self.poly(points, m, k)
+
+	def extrude(self, profile, x0, x1, mapper, mat=0, caps=None, cap_mat=None):
+		"""A profile [(y, z), ...] (a closed outline, either winding) swept along X
+		from x0 to x1, e.g. a kerb or a coping. caps: mapper for the two ends, or
+		None to leave them open."""
+		cy = sum(p[0] for p in profile) / len(profile)
+		cz = sum(p[1] for p in profile) / len(profile)
+		n = len(profile)
+		for i in range(n):
+			(ya, za), (yb, zb) = profile[i], profile[(i + 1) % n]
+			out = (0.0, (ya + yb) * 0.5 - cy, (za + zb) * 0.5 - cz)
+			self.poly(((x0, ya, za), (x0, yb, zb), (x1, yb, zb), (x1, ya, za)), mapper, mat, facing=out)
+		if caps is not None:
+			k = mat if cap_mat is None else cap_mat
+			self.poly([(x0, y, z) for y, z in profile], caps, k, facing=(-1.0, 0.0, 0.0))
+			self.poly([(x1, y, z) for y, z in profile], caps, k, facing=(1.0, 0.0, 0.0))
+
+	def build(self, name, parent=None, location=(0.0, 0.0, 0.0)):
+		from mathutils import Vector
+		mesh = bpy.data.meshes.new(name)
+		bm = bmesh.new()
+		uv = bm.loops.layers.uv.new("UVMap")
+		verts = {}
+
+		def vert(p):
+			key = (round(p.x, 5), round(p.y, 5), round(p.z, 5))
+			if key not in verts:
+				verts[key] = bm.verts.new(key)
+			return verts[key]
+
+		for points, mapper, mat in self.faces:
+			normal = _newell(points)
+			axis = max(range(3), key=lambda i: abs(normal[i]))
+			side = ("+" if normal[axis] > 0.0 else "-") + "xyz"[axis]
+			ua, va = (Vector(a) for a in _FACE_AXES[side])
+			if isinstance(mapper, Sides):
+				mapper = mapper.for_side(side)
+			plane = [(p.dot(ua), p.dot(va)) for p in points]
+			bounds = (min(c[0] for c in plane), min(c[1] for c in plane),
+				max(c[0] for c in plane), max(c[1] for c in plane))
+			try:
+				face = bm.faces.new([vert(p) for p in points])
+			except ValueError:  # the same corners as another face: a two-sided sheet
+				face = bm.faces.new([bm.verts.new(p) for p in points])
+			face.material_index = mat
+			for loop, (u, v) in zip(face.loops, plane):
+				loop[uv].uv = mapper(u, v, bounds)
+		bm.normal_update()
+		bm.to_mesh(mesh)
+		bm.free()
+		for m in self.materials:
+			mesh.materials.append(m)
+		obj = bpy.data.objects.new(name, mesh)
+		obj.location = location
+		obj.parent = parent
+		bpy.context.scene.collection.objects.link(obj)
+		mesh.shade_flat()
+		return obj
+
+
+def _newell(points):
+	from mathutils import Vector
+	n = Vector((0.0, 0.0, 0.0))
+	for a, b in zip(points, points[1:] + points[:1]):
+		n.x += (a.y - b.y) * (a.z + b.z)
+		n.y += (a.z - b.z) * (a.x + b.x)
+		n.z += (a.x - b.x) * (a.y + b.y)
+	return n.normalized() if n.length > 0.0 else n
+
+
+COLLISION_SUFFIX = "-convcolonly"
+
+
+def collider(name, lo, hi, parent=None):
+	"""A collision box (lo, hi corners): an untextured mesh named Name-convcolonly,
+	which Godot turns into a StaticBody3D with a box-like convex shape and does not
+	draw. Keep colliders few and simple; never use the drawn mesh."""
+	b = Builder()
+	b.box(lo, hi, Stretch((0.0, 0.0, 1.0, 1.0)))
+	obj = b.build(name + COLLISION_SUFFIX, parent)
+	obj.data.uv_layers.remove(obj.data.uv_layers[0])
+	return obj
+
+
+def rod(name, p0, p1, radius, uv_rect, material=None, segments=6, radius_end=None, parent=None):
+	"""A straight tube from p0 to p1 (a pipe, a pole, a bar), open at both ends;
+	the texture wraps once around it. radius_end makes it taper."""
+	from mathutils import Vector
+	a, b = Vector(p0), Vector(p1)
+	length = (b - a).length
+	r1 = radius if radius_end is None else radius_end
+	obj = loft(name, circle(segments), [(0.0, radius, radius), (length, r1, r1)], [(uv_rect, 0.0, 1.0)],
+		material=material, parent=None)
+	obj.matrix_world = (b - a).to_track_quat("Z", "Y").to_matrix().to_4x4()
+	obj.location = a
+	bake_transform(obj)
+	obj.parent = parent
+	return obj

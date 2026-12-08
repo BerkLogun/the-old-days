@@ -60,6 +60,22 @@ blender -b --python assets/source/blender/props/Prop_Cigarette_01.py
 (it overwrites the file).** Either keep working by hand from then on, or put the change
 in the script. Say which in the commit.
 
+A kit of many small modules that share textures is one script that writes all of them:
+`environment/facade_kit.py` (the apartment modules, `T_Plaster`, `T_Facade`) and
+`environment/street_kit.py` (sidewalk, road, bollard, lamp, garden walls, `T_Street`).
+Its name is lower case, so it is not mistaken for an asset. Pass module names after
+`--` to rewrite only those `.blend` files (the textures are always repainted):
+
+```bash
+blender -b --python assets/source/blender/environment/facade_kit.py -- Env_Facade_Shop_01
+```
+
+For architecture, `olddays_kit.Builder` builds meshes face by face (boxes, extruded
+profiles, walls with holes) and maps each face's texture from where it lies, in metres:
+`Tile` repeats a tileable texture (so neighbouring modules line up), `Stretch` fits an
+atlas picture to the face, `Area` maps a fixed part of a wall onto a picture, `Sides`
+picks one of these by the way a face looks.
+
 ## Rules
 
 `validate.py` checks the ones marked ✓.
@@ -95,16 +111,23 @@ things that glow (ember, flame). `tests/local/test_rendering.gd` rejects anythin
 
 **Textures.** ✓ Powers of two, ✓ at most 256 px, ✓ under `assets/textures/`. One atlas
 per asset where possible. Painted at the size they are used (no downscaling), in sRGB.
-Godot imports them lossless with no mipmaps; `project.godot` sets
-`detect_3d/compress_to` to 0 by default so Godot doesn't switch them to VRAM compression
-when it sees them in 3D (`test_assets` checks it). Filtering is nearest, set in the shader.
+Godot imports them lossless; `project.godot` sets `detect_3d/compress_to` to 0 by default
+so Godot doesn't switch them to VRAM compression when it sees them in 3D (`test_assets`
+checks it). Filtering is nearest, set in the shader. Props and characters have no
+mipmaps (always close to the camera); environment and furniture textures do (✓ in
+`test_assets`; set `mipmaps/generate=true` in a new texture's `.import`), or walls
+and roads far away turn into flickering noise.
 
 **Budgets** (✓ triangles per file): props 400, furniture 1000, environment modules 1500,
 vehicles 2500, characters 3000. Today: cigarette 82, lighter 246, can 344, character
-1782, first-person arm 204.
+1782, first-person arm 204, facade modules 8-170, kiosk 74, bench 204, lamp 154.
 
-**Collision.** Simple proxy meshes with Godot's `-col` / `-colonly` name suffix, never the
-render mesh. (No asset needs one yet: held items have none, dropped ones use a sphere.)
+**Collision.** ✓ Simple boxes named `Name-convcolonly` (`kit.collider()`), never the
+drawn mesh: Godot turns each into a `StaticBody3D` with a convex shape and doesn't draw
+it. ✓ At most 64 vertices each; they need no material or UVs. Everything a player can
+walk into has one (✓ in `test_assets` for environment and furniture). Make steps a
+player should walk up (a kerb) at most 0.1 m, or give them a lower box in front: the
+capsule climbs about 0.12 m. Held items have none (dropped ones use a sphere).
 
 **Skeleton.** ✓ Only characters have an armature, and ✓ it has exactly the humanoid
 bones: `hips, spine, chest, neck, head` and, per side, `upperarm, forearm, hand, thigh,
@@ -125,8 +148,9 @@ script for scenes, set in `project.godot` under `[importer_defaults]`): it maps 
 and turns sockets into markers as above, and reports a material without a game file as
 an import error.
 
-Gameplay never loads a `.glb` directly. Each model has a **wrapper scene** that inherits
-from it and adds the script and any effects, e.g. `game/items/beer/beer_can.tscn`:
+Gameplay never loads a `.glb` directly. Each model with behaviour has a **wrapper scene**
+that inherits from it and adds the script and any effects, e.g.
+`game/items/beer/beer_can.tscn`:
 
 ```
 [node name="BeerCan" instance=ExtResource("Prop_BeerCan_01.glb")]
@@ -138,6 +162,9 @@ under `Flame`. Replacing the `.glb` never changes a gameplay path. Nodes added t
 hang off named parts, so renaming a part in Blender detaches them (Godot warns when the
 scene loads, and the tests fail).
 
+Scenery without behaviour (the kiosk, a bench, a lamp) is placed in the level straight
+from its `.glb`; it gets a wrapper scene with its first script (a door, a seat).
+
 ## Adding a prop
 
 1. Model it in `assets/source/blender/props/Prop_Name_01.blend` (by hand, or with a
@@ -147,8 +174,8 @@ scene loads, and the tests fail).
 3. `tools/export_assets.sh assets/source/blender/props/Prop_Name_01.blend`
 4. In Godot, right-click the `.glb` > New Inherited Scene, add the script and effects,
    and save it next to the script in `game/`.
-5. Run the tests; `test_assets` checks item and character models (Blender-built,
-   materials, budget, texture import, skeleton and markers).
+5. Run the tests; `test_assets` checks item, character and scenery models
+   (Blender-built, materials, budget, texture import, skeleton and markers, colliders).
 
 ## Characters
 
@@ -180,6 +207,42 @@ holding, hand to mouth):
 
 ![Poses in the game](screenshots/assets/character_poses.png)
 
+## The street kit
+
+![The kit in Blender](screenshots/assets/street_kit_blender.png)
+
+The level is built from modules, all 1 unit = 1 m, put together in Godot:
+
+- **Facade modules** (`Env_Facade_*`): one 3 m bay of one 3 m storey, its outer face on
+  the plane y = 0 looking -Y, the wall 0.25 m thick towards +Y, the origin at the bottom
+  middle. Upper storeys: `Wall`, `Window_01..03` (net curtain; shutter half down with an
+  air conditioner; old bronze frame), `SmallWindow`, `Stair` (above the entrance),
+  `Balcony_01..02` (the second with a satellite dish). Ground floor, with a stone plinth
+  reaching 0.3 m below the origin: `GroundWall`, `GroundWindow` (iron grille),
+  `Entrance` (door, canopy, number, name plaque, bells, lamp), `Shop_01..03`
+  (grocer open; tailor and estate agent with the steel shutter down). `Corner_01..02`
+  (0.25 m column) and `Parapet`, `ParapetCorner` finish the building. Walls use
+  `M_Plaster` (near white, repeats every 3 m), which the building tints; everything
+  else `M_Facade`. Windows are opaque pictures: buildings have no interiors.
+- **`ApartmentBlock`** (`game/world/apartment_block.gd`) turns letters into a building
+  (`"SEW"`: shop, entrance, window) and `KitAssembly` merges all its modules into one
+  mesh with a surface per material and one `StaticBody3D`, so a building costs a few
+  draw calls. Changing a module needs only `tools/export_assets.sh`; every building
+  picks it up.
+- **Street pieces** (`street_kit.py`), 4 m long along X so `KitRow` repeats them:
+  `Env_Road_01..02` (8 m across, top 0.02 m), `Env_Sidewalk_01` (2.5 m across, top
+  0.11 m, kerb towards -Y with a chamfer and a lower collider so players walk up it),
+  `Env_GardenWall_01..02` (plastered, with a pillar; the second with a railing to
+  1.8 m, used for the boundary). Single pieces: `Env_Bollard_01`, `Env_StreetLamp_01`
+  (arm towards -Y), `Env_Kiosk_01`, `Furniture_Bench_01` (sitting side -Y).
+
+To add a module: add a builder to the kit script, run it, add a game material if it
+uses a new one, `tools/export_assets.sh`, then give it a letter in `ApartmentBlock`
+(or use it in a `KitRow`). Shop signs, the plaque and posters are painted with the
+kit's pixel font, which has the Turkish capitals (Ç Ğ İ Ö Ş Ü).
+
+![The street in the game](screenshots/assets/street_in_game.png)
+
 ## Current assets
 
 | Asset | Triangles | Texture | Parts the game uses | Markers |
@@ -189,7 +252,13 @@ holding, hand to mouth):
 | `Prop_BeerCan_01` | 344 | `T_BeerCan` 128² | `Tab` (turned to open), `Opening` (shown once open) | `Grip`, `Top` |
 | `Character_Player_Base` | 1782 | `T_Character` 256² | `Skeleton3D` (humanoid bones), `Body` (shirt surface tinted per player) | `HandR`, `HandL`, `Mouth` |
 | `Character_ArmFP_01` | 204 | `T_Character` 256² | the whole model (first-person hands) | – |
+| `Env_Facade_*` (18 modules) | 8-170 | `T_Plaster` 128², `T_Facade` 256² | merged by `ApartmentBlock` | – |
+| `Env_Road_01..02`, `Env_Sidewalk_01`, `Env_GardenWall_01..02` | 2-256 | `T_Street` 256², `T_Plaster` | merged by `KitRow` | – |
+| `Env_Bollard_01`, `Env_StreetLamp_01` | 150, 154 | `T_Street` 256² | placed as is | – |
+| `Env_Kiosk_01` | 74 | `T_Kiosk` 128² | placed as is | – |
+| `Furniture_Bench_01` | 204 | `T_Bench` 64² | placed as is | – |
 
-"Harbor Lager" is a made-up brand.
+"Harbor Lager" is a made-up brand; the shops, the kiosk's goods and the ice-cream
+freezer carry no real brands.
 
 ![The props in the game](screenshots/assets/props_in_game.png)

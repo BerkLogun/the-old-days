@@ -52,6 +52,11 @@ def validate() -> list[str]:
 		if obj.type == "EMPTY":
 			if not (obj.name.startswith("SOCKET_") and NAME.match(obj.name[7:])) and not NAME.match(obj.name):
 				errors.append("Empty %s: name it SOCKET_Name (a marker) or Name" % obj.name)
+		elif obj.type == "MESH" and obj.name.endswith(kit.COLLISION_SUFFIX):
+			if not NAME.match(obj.name[:-len(kit.COLLISION_SUFFIX)]):
+				errors.append("Collider %s: name it Name%s" % (obj.name, kit.COLLISION_SUFFIX))
+			if len(obj.data.vertices) > 64:
+				errors.append("Collider %s has %d vertices; keep colliders simple boxes" % (obj.name, len(obj.data.vertices)))
 		elif obj.type == "MESH":
 			if not NAME.match(obj.name):
 				errors.append("Mesh %s: name it in PascalCase (no .001 suffixes)" % obj.name)

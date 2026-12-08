@@ -4,11 +4,20 @@ extends LocalTest
 ## game's M_ materials, has no primitive meshes, stays inside the prop triangle
 ## budget, and its textures are imported as crisp, uncompressed pixels. The
 ## player is drawn only with Blender character models: a skeleton with the
-## humanoid bones and the hand and mouth markers the code uses.
+## humanoid bones and the hand and mouth markers the code uses. Scenery models
+## (street kit, furniture) keep their budgets, have collision, and their
+## textures have mipmaps (big surfaces seen from afar); the level uses
+## greybox blocks only for the ground and the movement test area.
 
 const MODELS_DIR := "res://assets/models/"
 const MATERIALS_DIR := "res://assets/materials/"
-const TEXTURE_DIRS: Array[String] = ["res://assets/textures/props/", "res://assets/textures/characters/"]
+const TEXTURE_DIRS: Array[String] = ["res://assets/textures/props/", "res://assets/textures/characters/",
+	"res://assets/textures/environment/", "res://assets/textures/furniture/"]
+const MIPMAPPED_TEXTURE_DIRS: Array[String] = ["res://assets/textures/environment/", "res://assets/textures/furniture/"]
+## Scenery model folders and their triangle budgets (validate.py has the same).
+const SCENERY := {"res://assets/models/environment/": 1500, "res://assets/models/furniture/": 1000}
+const WORLD_SCENE := "res://game/world/world.tscn"
+const GREYBOX_PARENT := "Greybox"
 const PROP_TRIANGLES := 400
 const CHARACTER_TRIANGLES := 3000
 const CHARACTER_MODELS_DIR := "res://assets/models/characters/"
@@ -42,6 +51,8 @@ func run() -> void:
 		root.free()
 
 	_check_player()
+	_check_scenery()
+	_check_level()
 
 	for dir in TEXTURE_DIRS:
 		for file in DirAccess.get_files_at(dir):
@@ -52,6 +63,8 @@ func run() -> void:
 			check(settings.get_value("params", "compress/mode", -1) == 0
 					and settings.get_value("params", "detect_3d/compress_to", -1) == 0,
 					"%s is imported lossless and stays that way when used in 3D" % file)
+			if dir in MIPMAPPED_TEXTURE_DIRS:
+				check(settings.get_value("params", "mipmaps/generate", false) == true, "%s has mipmaps" % file)
 
 
 ## Every mesh on the player (body and first-person hands) comes from a
@@ -84,6 +97,41 @@ func _check_player() -> void:
 		for marker in CHARACTER_MARKERS:
 			check(skeleton.find_child(marker, true, false) is Marker3D, "character has the %s marker on a bone" % marker)
 	player.free()
+
+
+## Every street kit and furniture model: no primitive meshes, game materials,
+## inside its budget, and something to collide with.
+func _check_scenery() -> void:
+	for dir: String in SCENERY:
+		var models := 0
+		var problems: Array[String] = []
+		for file in DirAccess.get_files_at(dir):
+			if file.get_extension() != "glb":
+				continue
+			models += 1
+			var root := (load(dir + file) as PackedScene).instantiate()
+			var found := {"triangles": 0, "primitives": [], "foreign": []}
+			_scan(root, found)
+			if not found.primitives.is_empty() or not found.foreign.is_empty():
+				problems.append("%s: primitives %s, foreign materials %s" % [file, found.primitives, found.foreign])
+			if found.triangles > SCENERY[dir]:
+				problems.append("%s: %d triangles" % [file, found.triangles])
+			if root.find_children("*", "CollisionShape3D", true, false).is_empty():
+				problems.append("%s: no collider" % file)
+			root.free()
+		check(models > 0 and problems.is_empty(), "%s: %d models are Blender-built, in budget (%d), with colliders%s"
+				% [dir.trim_prefix(MODELS_DIR), models, SCENERY[dir], _list(problems)])
+
+
+## Greybox blocks are left only for the ground and the movement test area.
+func _check_level() -> void:
+	var world := (load(WORLD_SCENE) as PackedScene).instantiate()
+	var stray: Array[String] = []
+	for block in world.find_children("*", "GreyboxBlock", true, false):
+		if block.get_parent().name != GREYBOX_PARENT:
+			stray.append(str(world.get_path_to(block)))
+	check(stray.is_empty(), "the level has greybox blocks only under %s%s" % [GREYBOX_PARENT, _list(stray)])
+	world.free()
 
 
 ## Whether [param node] belongs to a scene instanced from a .glb in [param dir].

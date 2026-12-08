@@ -53,9 +53,26 @@ will be dealt with, or why it is accepted.
   cigarette's tip smoke sits under `Body/Ember`, the lighter's light under
   `Flame`. Renaming those parts in Blender detaches them (Godot warns on load;
   the item tests fail). Part names are part of the contract.
-- **Prop textures have no mipmaps,** like the world textures, so small text
-  (the can's label) shimmers a little at a distance. Matches the PS1 look;
-  revisit with the street kit if it bothers.
+- **Prop and character textures have no mipmaps,** so small text (the can's
+  label) shimmers a little at a distance. Matches the PS1 look. The street
+  kit's textures got mipmaps in B7: without them whole facades turned into
+  flickering noise at 20 m.
+- **Buildings are shells.** No interiors and no roofs (the flat roofs are open,
+  which can't be seen from the street or the test platform); windows, doors
+  and shop fronts are pictures. Going inside needs interior modules and doors,
+  which need the world-object snapshot below.
+- **The ground and the movement test area are still greybox.** The lot south
+  of the street is one flat dirt block; the ramp, platform and steps stay as
+  blocks to test movement. A ground and terrain pass comes with the next level
+  work; the test area can move out of the level then.
+- **The street is a closed piece.** The road ends at a railing wall at both
+  ends, with a building beyond each wall as a backdrop (it can't be reached).
+  Buildings all come from one kit, so they differ by paint colour, shops and
+  window and balcony variants; more modules (other window types, roof tanks,
+  a corner shop) add variety later.
+- **Name plates are hard to read in front of busy walls.** They are drawn in
+  the 240p view like everything else; B7 thickened their outline and filters
+  them, which helps but doesn't make them crisp. A screen-space name UI would.
 - **Saving a `.blend` always changes its bytes.** Rerunning an asset script
   gives a new `.blend` even when nothing changed (exports and textures come
   out byte-identical). Don't commit a `.blend` whose asset didn't change.
@@ -97,6 +114,17 @@ will be dealt with, or why it is accepted.
   (feet stayed planted only this way); running has a longer stride with the
   knees bent behind; and the look pitch others see is shared between neck and
   head instead of turning one head box. The synced pitch itself is unchanged.
+
+- **The street (B7).** The greybox street, buildings, kiosk, benches,
+  bollards and walls are now Blender kit pieces. On purpose: the buildings'
+  fronts stand at the back of the sidewalk (z = -6.5, was -7 to -7.5); the
+  sidewalk is 0.11 m and the road 0.02 m (were 0.1 and 0.05), so the kerb is a
+  9 cm step with a chamfer; bollards stand at the kerb, the kiosk and benches
+  face the street, the low wall is 12 m (was 14); the boundary is a 1.8 m
+  garden wall with a railing (was a 1.2 m concrete block); two more buildings
+  close the lot to the south. The ground block is 128 m so the backdrops stand
+  on something; the play area is still 64 m. The old plaster and asphalt
+  placeholder materials are gone.
 
 ## Fixed
 

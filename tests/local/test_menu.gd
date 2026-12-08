@@ -91,7 +91,15 @@ func _test_round_trip() -> void:
 	var blocks := world.get_node("Greybox").get_children()
 	var collision_ok := blocks.all(func(b: Node) -> bool:
 		return b is GreyboxBlock and b.get_child_count(true) == 2)
-	check(blocks.size() > 10 and collision_ok, "greybox blocks built mesh + collision (%d)" % blocks.size())
+	check(blocks.size() >= 5 and collision_ok, "greybox blocks (ground, test area) built mesh + collision (%d)" % blocks.size())
+	# The street: every kit assembly (buildings, rows of road, sidewalk, walls) merged
+	# its modules into a mesh and a body with collision shapes.
+	var assemblies := world.find_children("*", "KitAssembly", true, false)
+	var built := assemblies.all(func(a: Node) -> bool:
+		var parts := a.get_children(true)
+		return parts.size() == 2 and (parts[0] as MeshInstance3D).mesh.get_surface_count() > 0 \
+				and parts[1].get_child_count() > 0)
+	check(assemblies.size() >= 10 and built, "street kit assemblies built mesh + collision (%d)" % assemblies.size())
 	check((main.get_node("%RetroScreen") as SubViewportContainer).visible, "retro screen visible in world")
 
 	# Physics sanity: a ray straight down at a spawn point hits ground.

@@ -58,15 +58,17 @@ func run() -> void:
 	await physics_steps(60)
 	check(player.is_on_floor(), "player lands after jumping")
 
-	# Collision: cannot walk through apartment B (front face at z = -7).
-	await place(player, Vector3(-3, 0, -4), 0.0)
+	# Collision: cannot walk through apartment B (front face at z = -6.5, behind the sidewalk).
+	await place(player, Vector3(-3, 0.11, -4), 0.0)
 	await hold(&"move_forward", 120)
-	check(player.global_position.z > -7.0, "building blocks movement (z=%.2f)" % player.global_position.z)
+	check(player.global_position.z > -6.5, "building blocks movement (z=%.2f)" % player.global_position.z)
+	check(player.global_position.z < -5.5, "walks up the kerb and along the sidewalk to the building (z=%.2f)"
+			% player.global_position.z)
 
-	# Curb: can walk from the park onto the 0.1 m sidewalk and road.
+	# Kerb: can walk from the park onto the 0.11 m sidewalk (chamfered edge) and the road.
 	await place(player, Vector3(0, 0, 9), 0.0)
 	await hold(&"move_forward", 90)
-	check(player.global_position.z < 4.5, "walks up the curb onto the sidewalk/road (z=%.2f)" % player.global_position.z)
+	check(player.global_position.z < 4.5, "walks up the kerb onto the sidewalk and the road (z=%.2f)" % player.global_position.z)
 
 	# Ramp: walk up to the 2 m platform (yaw PI faces +Z).
 	await place(player, Vector3(-22, 0, 8), PI)

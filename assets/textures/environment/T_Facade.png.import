@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dn3lwmajhnmfh"
-path="res://.godot/imported/asphalt.png-65d02f885e1f46967698c29c730c68ed.ctex"
+uid="uid://32k7p470neev"
+path="res://.godot/imported/T_Facade.png-40aaa34faa844cba447aa0044c5c3044.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/textures/asphalt.png"
-dest_files=["res://.godot/imported/asphalt.png-65d02f885e1f46967698c29c730c68ed.ctex"]
+source_file="res://assets/textures/environment/T_Facade.png"
+dest_files=["res://.godot/imported/T_Facade.png-40aaa34faa844cba447aa0044c5c3044.ctex"]
 
 [params]
 
@@ -23,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""
@@ -37,4 +37,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0

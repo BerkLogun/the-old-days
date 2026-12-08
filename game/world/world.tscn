@@ -1,4 +1,4 @@
-[gd_scene load_steps=10 format=3]
+[gd_scene load_steps=20 format=3]
 
 [ext_resource type="Script" path="res://game/world/greybox_block.gd" id="1_block"]
 [ext_resource type="Script" path="res://game/world/world.gd" id="2_world"]
@@ -8,9 +8,17 @@
 [ext_resource type="Environment" path="res://game/world/afternoon_environment.tres" id="6_environment"]
 [ext_resource type="Material" path="res://assets/materials/ground_dirt.tres" id="m_ground_dirt"]
 [ext_resource type="Material" path="res://assets/materials/concrete.tres" id="m_concrete"]
-[ext_resource type="Material" path="res://assets/materials/plaster.tres" id="m_plaster"]
-[ext_resource type="Material" path="res://assets/materials/plaster_rose.tres" id="m_plaster_rose"]
-[ext_resource type="Material" path="res://assets/materials/asphalt.tres" id="m_asphalt"]
+[ext_resource type="Script" path="res://game/world/kit_row.gd" id="7_row"]
+[ext_resource type="Script" path="res://game/world/apartment_block.gd" id="8_block"]
+[ext_resource type="PackedScene" path="res://assets/models/environment/Env_Road_01.glb" id="road1"]
+[ext_resource type="PackedScene" path="res://assets/models/environment/Env_Road_02.glb" id="road2"]
+[ext_resource type="PackedScene" path="res://assets/models/environment/Env_Sidewalk_01.glb" id="sidewalk"]
+[ext_resource type="PackedScene" path="res://assets/models/environment/Env_GardenWall_01.glb" id="wall1"]
+[ext_resource type="PackedScene" path="res://assets/models/environment/Env_GardenWall_02.glb" id="wall2"]
+[ext_resource type="PackedScene" path="res://assets/models/environment/Env_Bollard_01.glb" id="bollard"]
+[ext_resource type="PackedScene" path="res://assets/models/environment/Env_StreetLamp_01.glb" id="lamp"]
+[ext_resource type="PackedScene" path="res://assets/models/environment/Env_Kiosk_01.glb" id="kiosk"]
+[ext_resource type="PackedScene" path="res://assets/models/furniture/Furniture_Bench_01.glb" id="bench"]
 
 [node name="World" type="Node3D"]
 script = ExtResource("2_world")
@@ -30,74 +38,8 @@ directional_shadow_max_distance = 60.0
 [node name="Ground" type="StaticBody3D" parent="Greybox"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
 script = ExtResource("1_block")
-size = Vector3(64, 0.5, 64)
+size = Vector3(128, 0.5, 128)
 material = ExtResource("m_ground_dirt")
-
-[node name="Road" type="StaticBody3D" parent="Greybox"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
-script = ExtResource("1_block")
-size = Vector3(64, 0.05, 8)
-material = ExtResource("m_asphalt")
-
-[node name="SidewalkNorth" type="StaticBody3D" parent="Greybox"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -5.25)
-script = ExtResource("1_block")
-size = Vector3(64, 0.1, 2.5)
-material = ExtResource("m_concrete")
-
-[node name="SidewalkSouth" type="StaticBody3D" parent="Greybox"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 5.25)
-script = ExtResource("1_block")
-size = Vector3(64, 0.1, 2.5)
-material = ExtResource("m_concrete")
-
-[node name="ApartmentA" type="StaticBody3D" parent="Greybox"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -16, 0, -11)
-script = ExtResource("1_block")
-size = Vector3(10, 12, 8)
-material = ExtResource("m_plaster")
-
-[node name="ApartmentB" type="StaticBody3D" parent="Greybox"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3, 0, -11)
-script = ExtResource("1_block")
-size = Vector3(8, 9, 8)
-material = ExtResource("m_plaster_rose")
-
-[node name="ApartmentC" type="StaticBody3D" parent="Greybox"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12, 0, -11.5)
-script = ExtResource("1_block")
-size = Vector3(10, 15, 9)
-material = ExtResource("m_plaster")
-
-[node name="Kiosk" type="StaticBody3D" parent="Greybox"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 20, 0, 12)
-script = ExtResource("1_block")
-size = Vector3(4, 3, 4)
-material = ExtResource("m_plaster_rose")
-
-[node name="LowWall" type="StaticBody3D" parent="Greybox"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10, 0, 9)
-script = ExtResource("1_block")
-size = Vector3(14, 1.0, 0.4)
-material = ExtResource("m_concrete")
-
-[node name="BenchA" type="StaticBody3D" parent="Greybox"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 0, 10)
-script = ExtResource("1_block")
-size = Vector3(2.0, 0.45, 0.6)
-material = ExtResource("m_concrete")
-
-[node name="BenchB" type="StaticBody3D" parent="Greybox"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8, 0, 10)
-script = ExtResource("1_block")
-size = Vector3(2.0, 0.45, 0.6)
-material = ExtResource("m_concrete")
-
-[node name="BenchC" type="StaticBody3D" parent="Greybox"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11, 0, 13)
-script = ExtResource("1_block")
-size = Vector3(0.6, 0.45, 2.0)
-material = ExtResource("m_concrete")
 
 [node name="Platform" type="StaticBody3D" parent="Greybox"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -22, 0, 21)
@@ -135,53 +77,195 @@ script = ExtResource("1_block")
 size = Vector3(3, 0.4, 1)
 material = ExtResource("m_concrete")
 
-[node name="Bollard1" type="StaticBody3D" parent="Greybox"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6, 0.1, 6.2)
-script = ExtResource("1_block")
-size = Vector3(0.3, 0.9, 0.3)
-material = ExtResource("m_concrete")
+[node name="Street" type="Node3D" parent="."]
 
-[node name="Bollard2" type="StaticBody3D" parent="Greybox"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2, 0.1, 6.2)
-script = ExtResource("1_block")
-size = Vector3(0.3, 0.9, 0.3)
-material = ExtResource("m_concrete")
+[node name="Road" type="Node3D" parent="Street"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+script = ExtResource("7_row")
+pieces = Array[PackedScene]([ExtResource("road1"), ExtResource("road1"), ExtResource("road2"), ExtResource("road1")])
+count = 16
 
-[node name="Bollard3" type="StaticBody3D" parent="Greybox"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2, 0.1, 6.2)
-script = ExtResource("1_block")
-size = Vector3(0.3, 0.9, 0.3)
-material = ExtResource("m_concrete")
+[node name="SidewalkNorth" type="Node3D" parent="Street"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -5.25)
+script = ExtResource("7_row")
+pieces = Array[PackedScene]([ExtResource("sidewalk")])
+count = 16
 
-[node name="Bollard4" type="StaticBody3D" parent="Greybox"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 0.1, 6.2)
-script = ExtResource("1_block")
-size = Vector3(0.3, 0.9, 0.3)
-material = ExtResource("m_concrete")
+[node name="SidewalkSouth" type="Node3D" parent="Street"]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0, 5.25)
+script = ExtResource("7_row")
+pieces = Array[PackedScene]([ExtResource("sidewalk")])
+count = 16
 
-[node name="BoundaryNorth" type="StaticBody3D" parent="Greybox"]
+[node name="Bollard1" parent="Street" instance=ExtResource("bollard")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6, 0.11, 4.45)
+
+[node name="Bollard2" parent="Street" instance=ExtResource("bollard")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2, 0.11, 4.45)
+
+[node name="Bollard3" parent="Street" instance=ExtResource("bollard")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2, 0.11, 4.45)
+
+[node name="Bollard4" parent="Street" instance=ExtResource("bollard")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 0.11, 4.45)
+
+[node name="Lamp1" parent="Street" instance=ExtResource("lamp")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, -24, 0.11, 6.1)
+
+[node name="Lamp2" parent="Street" instance=ExtResource("lamp")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, -8, 0.11, 6.1)
+
+[node name="Lamp3" parent="Street" instance=ExtResource("lamp")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 8, 0.11, 6.1)
+
+[node name="Lamp4" parent="Street" instance=ExtResource("lamp")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 24, 0.11, 6.1)
+
+[node name="Buildings" type="Node3D" parent="."]
+
+[node name="ApartmentA" type="Node3D" parent="Buildings"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -21.5, 0.11, -6.5)
+script = ExtResource("8_block")
+front_ground = "SEWW"
+front_upper = "WTBW"
+sides = "hWW"
+upper_storeys = 4
+plaster_color = Color(0.93, 0.74, 0.62, 1)
+variation = 1
+
+[node name="ApartmentB" type="Node3D" parent="Buildings"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7, 0.11, -6.5)
+script = ExtResource("8_block")
+front_ground = "sEW"
+front_upper = "BTB"
+sides = "hW"
+upper_storeys = 3
+plaster_color = Color(0.95, 0.88, 0.64, 1)
+variation = 2
+
+[node name="ApartmentC" type="Node3D" parent="Buildings"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7.5, 0.11, -6.5)
+script = ExtResource("8_block")
+front_ground = "WEWe"
+front_upper = "BTWB"
+sides = "hWW"
+upper_storeys = 5
+plaster_color = Color(0.8, 0.85, 0.86, 1)
+variation = 3
+
+[node name="ApartmentD" type="Node3D" parent="Buildings"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 21.5, 0.11, -6.5)
+script = ExtResource("8_block")
+front_ground = "WEW"
+front_upper = "BTB"
+sides = "hW"
+upper_storeys = 4
+plaster_color = Color(0.95, 0.93, 0.86, 1)
+variation = 4
+
+[node name="ApartmentE" type="Node3D" parent="Buildings"]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 2, 0, 22)
+script = ExtResource("8_block")
+front_ground = "WEWW"
+front_upper = "BTBW"
+sides = "hWW"
+upper_storeys = 3
+plaster_color = Color(0.88, 0.8, 0.72, 1)
+variation = 5
+
+[node name="ApartmentF" type="Node3D" parent="Buildings"]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 17.5, 0, 22)
+script = ExtResource("8_block")
+front_ground = "WEW"
+front_upper = "WTB"
+sides = "hWW"
+upper_storeys = 4
+plaster_color = Color(0.93, 0.86, 0.8, 1)
+variation = 6
+
+[node name="BackdropWest" type="Node3D" parent="Buildings"]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, -41, 0.11, 0)
+script = ExtResource("8_block")
+front_ground = "SEWs"
+front_upper = "WTBW"
+sides = "WWW"
+upper_storeys = 5
+plaster_color = Color(0.9, 0.82, 0.7, 1)
+variation = 7
+
+[node name="BackdropEast" type="Node3D" parent="Buildings"]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 41, 0.11, 0)
+script = ExtResource("8_block")
+front_ground = "WEWS"
+front_upper = "BTWB"
+sides = "WWW"
+upper_storeys = 5
+plaster_color = Color(0.85, 0.87, 0.84, 1)
+variation = 8
+
+[node name="GapWall1" type="Node3D" parent="Buildings"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -13.5, 0, -6.75)
+script = ExtResource("7_row")
+pieces = Array[PackedScene]([ExtResource("wall2")])
+count = 1
+
+[node name="GapWall2" type="Node3D" parent="Buildings"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.5, 0, -6.75)
+script = ExtResource("7_row")
+pieces = Array[PackedScene]([ExtResource("wall2")])
+count = 1
+
+[node name="GapWall3" type="Node3D" parent="Buildings"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 15.25, 0, -6.75)
+script = ExtResource("7_row")
+pieces = Array[PackedScene]([ExtResource("wall2")])
+count = 1
+
+[node name="Park" type="Node3D" parent="."]
+
+[node name="Kiosk" parent="Park" instance=ExtResource("kiosk")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 20, 0, 9.6)
+
+[node name="BenchA" parent="Park" instance=ExtResource("bench")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 4, 0, 9.8)
+
+[node name="BenchB" parent="Park" instance=ExtResource("bench")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 8, 0, 9.8)
+
+[node name="BenchC" parent="Park" instance=ExtResource("bench")]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 12.5, 0, 12.5)
+
+[node name="LowWall" type="Node3D" parent="Park"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -13, 0, 9)
+script = ExtResource("7_row")
+pieces = Array[PackedScene]([ExtResource("wall1")])
+count = 2
+
+[node name="Boundary" type="Node3D" parent="."]
+
+[node name="North" type="Node3D" parent="Boundary"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -31.75)
-script = ExtResource("1_block")
-size = Vector3(64, 1.2, 0.5)
-material = ExtResource("m_concrete")
+script = ExtResource("7_row")
+pieces = Array[PackedScene]([ExtResource("wall2")])
+count = 16
 
-[node name="BoundarySouth" type="StaticBody3D" parent="Greybox"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 31.75)
-script = ExtResource("1_block")
-size = Vector3(64, 1.2, 0.5)
-material = ExtResource("m_concrete")
+[node name="South" type="Node3D" parent="Boundary"]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0, 31.75)
+script = ExtResource("7_row")
+pieces = Array[PackedScene]([ExtResource("wall2")])
+count = 16
 
-[node name="BoundaryWest" type="StaticBody3D" parent="Greybox"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -31.75, 0, 0)
-script = ExtResource("1_block")
-size = Vector3(0.5, 1.2, 64)
-material = ExtResource("m_concrete")
+[node name="West" type="Node3D" parent="Boundary"]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, -31.75, 0, 0)
+script = ExtResource("7_row")
+pieces = Array[PackedScene]([ExtResource("wall2")])
+count = 16
 
-[node name="BoundaryEast" type="StaticBody3D" parent="Greybox"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 31.75, 0, 0)
-script = ExtResource("1_block")
-size = Vector3(0.5, 1.2, 64)
-material = ExtResource("m_concrete")
+[node name="East" type="Node3D" parent="Boundary"]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 31.75, 0, 0)
+script = ExtResource("7_row")
+pieces = Array[PackedScene]([ExtResource("wall2")])
+count = 16
 
 [node name="SpawnPoints" type="Node3D" parent="."]
 

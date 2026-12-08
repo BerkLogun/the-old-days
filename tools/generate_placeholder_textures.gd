@@ -1,4 +1,5 @@
-## Generates the small placeholder textures in res://assets/textures/.
+## Generates the small placeholder textures in res://assets/textures/ (the
+## greybox ground and test area, and the smoke puff).
 ##
 ## Run from the project root:
 ##   godot --headless --script res://tools/generate_placeholder_textures.gd
@@ -13,8 +14,6 @@ const SIZE := 32
 func _init() -> void:
 	_write("ground_dirt", _noise_texture(Color("8a7558"), Color("6b5a43"), 0.10, 11, Color("9c8a6a"), 0.05))
 	_write("concrete", _noise_texture(Color("9a9890"), Color("807e77"), 0.06, 22, Color("6e6c66"), 0.03))
-	_write("plaster", _noise_texture(Color("d2c2a2"), Color("c0ad8b"), 0.05, 33, Color("e0d3b8"), 0.02))
-	_write("asphalt", _noise_texture(Color("4a4a4e"), Color("3a3a3e"), 0.08, 44, Color("707074"), 0.06))
 	_write("smoke_puff", _smoke_puff(16, 55))
 	quit()
 

@@ -10,6 +10,9 @@ extends Node
 ## their yaw, head pitch and final position.
 
 const MAIN_SCENE := "res://game/core/main.tscn"
+## Players walk this way from their spawn points (towards the street, about
+## 17 m). Keep that route clear of scenery: a player stuck on a wall reads
+## as a choppy stall on the other screens.
 const WALK_YAW := 1.0
 const WALK_PITCH := 0.5
 ## A frame moving faster than this (m/s; sprint is 6) counts as a visible jump.

@@ -30,8 +30,13 @@ port forwarding, CGNAT and the Tailscale / ZeroTier route.
   arms reach with two-bone IK. Shirt colour differs per player. Your own first-person
   hands are Blender models too (`Character_ArmFP_01`, mirrored for the left).
 - Local camera has a small walking bob (`view_bob_amount` on the Player, 0 disables).
-- Greybox world: street, sidewalks, three apartment blocks, kiosk, benches, low wall,
-  ramp + platform + steps, boundary walls, 4 spawn points.
+- The street: a side street of an Izmir neighbourhood around 2000, built from a Blender
+  kit. 1980s-90s apartment blocks (shops with steel shutters and signs, entrances,
+  balconies with satellite dishes, air conditioners) line the north side; a dirt lot
+  with benches, a büfe (kiosk) and a garden wall is to the south, with more apartments
+  behind it. Paved sidewalks with a kerb, patched asphalt with a manhole, bollards,
+  street lamps; garden walls with railings close the area. A greybox ramp, platform
+  and steps stay in the corner for testing movement. 4 spawn points.
 - Retro rendering: the 3D view renders at ~240p and is upscaled with nearest filtering,
   15-bit colour with ordered dithering, distance fog. PS1 vertex snapping exists but is
   off. All of these are in one resource, `game/core/render_profile.tres` (set
@@ -69,8 +74,8 @@ port forwarding, CGNAT and the Tailscale / ZeroTier route.
 - Others see it in third person: arms with elbows reach the hand to the mouth (two-bone
   solve), the left hand brings the lighter under the cigarette tip, smoke comes from the
   mouth, the can tips to the lips. Items are drawn 1.4x life size so they read at 240p.
-- Art from Blender: the character, first-person arms, cigarette, lighter and beer can
-  are Blender models (`.blend` → `.glb`), textured with small pixel textures and drawn
+- Art from Blender: the street kit, buildings, kiosk, bench, the character, first-person
+  arms, cigarette, lighter and beer can are Blender models (`.blend` → `.glb`), textured with small pixel textures and drawn
   with the game's retro materials (docs/ASSET_PIPELINE.md).
   `tools/export_assets.sh` validates and exports them; the rules (scale, names, `SOCKET_`
   markers, `M_` materials, triangle budgets) are in [docs/ASSET_PIPELINE.md](docs/ASSET_PIPELINE.md).
@@ -114,6 +119,9 @@ tests/run_lan_test.sh
 
 # Screenshots of the character's poses: walk and run cycles, jump, holding, hand to mouth
 /Applications/Godot.app/Contents/MacOS/Godot --always-on-top --resolution 480x540 --path . res://tests/pose_shots.tscn -- --out=/tmp/poses
+
+# Screenshots of the street from six places (also prints draw calls per view)
+/Applications/Godot.app/Contents/MacOS/Godot --always-on-top --path . res://tests/street_shots.tscn -- --out=/tmp/street
 ```
 
 The screenshot scenes need their window visible: macOS stops drawing a covered window
@@ -184,16 +192,24 @@ does, e.g. "Pick up the beer"), `interaction_check(player)` ("" or why not) and
 | `game/items/` | `ItemDefinition` (an item's rules, one `.tres` each) + `ItemCatalog`; `ItemHolder` (host-validated carried items and actions); `ItemModel` (base of item scenes); `FirstPersonItems` / `ThirdPersonItems` (from `HeldItemPresenter`); `DroppedItem` + spawner |
 | `game/items/<item>/` | One folder per item: definition (`.tres` + script), model scene + script; cigarette (and breathed-out smoke), beer, lighter |
 | `game/interaction/` | `Interactable` (area on a world object), `InteractionService` (in the World: host-side checks), `Interactor` (local: aiming, prompt, `E`); `InteractionController` (local item keys, HUD hints) |
-| `game/world/` | Greybox test world, `GreyboxBlock` |
+| `game/world/` | The level (`world.tscn`); `ApartmentBlock` and `KitRow` (buildings and rows of street pieces from kit modules, merged by `KitAssembly`); `GreyboxBlock` |
 | `game/ui/` | Host / Join menu (UI only, emits signals), in-game HUD |
 | `shaders/` | `retro_world` (level surfaces), `retro_model` (UV-mapped models), `retro.gdshaderinc` (shared: vertex snap), `retro_screen` (dither / colour depth) |
 | `assets/source/` | Blender sources (`blender/<category>/`) and pipeline scripts; ignored by Godot |
 | `assets/models/` | Exported `.glb` models |
-| `assets/materials/`, `assets/textures/` | Game materials (`M_*.tres` matched to Blender materials by name) and textures; also the placeholder world textures |
+| `assets/materials/`, `assets/textures/` | Game materials (`M_*.tres` matched to Blender materials by name) and textures; also the greybox ground and smoke textures |
 | `assets/import/` | `model_post_import.gd`: maps materials and markers on every model import |
 | `tools/` | `export_assets.sh` (Blender → game), placeholder texture generator, `export_release.sh` |
 | `docs/` | `PLAYING.md`: the guide for players (shipped with the build); `ASSET_PIPELINE.md`: making models |
-| `tests/` | Single-process tests, multi-instance network / sync / social tests, screenshot scenes (items, character poses) |
+| `tests/` | Single-process tests, multi-instance network / sync / social tests, screenshot scenes (items, character poses, street) |
 
-`GreyboxBlock` (`game/world/greybox_block.gd`) is a tool script: set `size` and `material`
-in the inspector and it builds the mesh and collision, also in the editor.
+Building the level: an `ApartmentBlock` node is a whole building. Its letters say what each
+3 m bay is (`front_ground = "SEW"`: shop, entrance, window; `front_upper = "WTB"`: window,
+stairwell, balcony; see the script), plus `upper_storeys` and `plaster_color`. A `KitRow`
+repeats street pieces (road, sidewalk, wall) along a line. Both merge their modules into one
+mesh and one collision body and rebuild in the editor as you change them. Other street
+furniture (kiosk, benches, bollards, lamps) is placed straight from its `.glb`.
+
+`GreyboxBlock` (`game/world/greybox_block.gd`) is a tool script for blockouts: set `size`
+and `material` in the inspector and it builds the mesh and collision, also in the editor.
+The level keeps it only for the ground and the movement test area.
