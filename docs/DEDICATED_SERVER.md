@@ -69,23 +69,29 @@ to open the port exits with code 1.
   tells every player "The host closed the game.", and exits with code 0.
   A stop file left over from before a restart is removed at start.
 
-The metrics line:
+The metrics line (one per `--metrics-interval`, 4 players walking and smoking, the Linux ARM64 build in Docker):
 
 ```
-[Server] players=4 fps=60 frame_ms=1.94 physics_ms=1.94 rss_mb=37.8 nodes=1279 up_Bps=18632 down_Bps=21851 up_pps=239.2 down_pps=306.7
+[Server] players=4 fps=60 worst_ms=3.77/4.37 cpu=11.8 rss_mb=55.7 nodes=1280 objects=3075 resources=258 orphans=0 up_Bps=7335 down_Bps=4932 up_pps=94.6 down_pps=133.2 snapshot_payload_Bps=6160 input_payload_Bps=3240 snapshots_ps=80.0 batches_ps=120.0
 ```
 
-`rss_mb` is the process's resident memory from `/proc` on Linux (Godot's own
-allocation counter elsewhere, which release builds don't keep). Traffic is
-ENet's count (payload and ENet headers, not UDP/IP headers) since the last line.
+| Field | Meaning |
+|---|---|
+| `fps` | frames in the last second (60 with players, 10 idle) |
+| `worst_ms` | the slowest frame of each second (process + physics), averaged over the interval / the slowest of all. A frame at 60 fps has 16.7 ms. Godot's `TIME_PROCESS` monitors hold the worst frame of the previous second, not the last frame's time, so this is not an average load |
+| `cpu` | the process's CPU time (all threads) over the interval, in % of one core, from `/proc/self/stat`; `n/a` where there is no `/proc` (macOS). This is the average load |
+| `rss_mb` | resident memory from `/proc` on Linux (Godot's own allocation counter elsewhere, which release builds don't keep) |
+| `nodes`, `objects`, `resources`, `orphans` | Godot's object counts; they come back to their idle values when everyone has left, and grow without end if something leaks |
+| `up_Bps`, `down_Bps`, `up_pps`, `down_pps` | ENet's count (payload and ENet headers, not UDP/IP headers) |
+| `*_payload_Bps`, `snapshots_ps`, `batches_ps` | the movement messages alone (see NETWORKING.md) |
 
 ## Same build everywhere
 
 Clients and server must have the same `config/version` (the server refuses
-others, saying both versions) and the same scene tree. Tests run every process
-under `tests/social_probe.tscn` for that reason: a server on `main.tscn` and
-clients on the probe scene would have different node paths and nothing would
-replicate.
+others, saying both versions) and the same scene tree: replication finds nodes
+by path. The test probes (`tests/social_probe.tscn`, `tests/sync_probe.tscn`)
+therefore put the game's Main at `/root/Main`, as `main.tscn` does, so probe
+clients can talk to the exported server.
 
 ## Measurements
 
@@ -192,6 +198,46 @@ check can even be read, so an older client would just time out.
 CPU figures on this Mac vary by +-1.5 points between identical runs (the
 Mac runs other apps); differences smaller than that are not real.
 
+## Resources and long runs (Phase 5), measured
+
+The Linux ARM64 release build in a Docker container on the developer's Mac
+(Docker Desktop's Linux VM), clients on the Mac itself. Not the VPS: its
+cores are slower and it is shared with other apps.
+
+| | Idle, nobody connected | 4 players walking and smoking |
+|---|---|---|
+| CPU (`/proc`, % of one core) | 0.4-0.6 % | 9.4-12.5 % once settled, 13.7 % average (18.4 % worst 30 s) during the soak below with the Mac busy |
+| Memory (RSS) | 51-61 MB | 55-58.5 MB |
+| `docker stats` memory | 49-71 MiB | 63-71 MiB |
+| Frame rate | 10 | 60 (55-59 while the Mac is busy) |
+| Slowest frame per second (`worst_ms`) | ~0.6 ms | 4-5 ms once settled, up to 320 ms while the bots start on the same Mac |
+
+60-minute soak (`tests/soak_server.sh 60 docker`): 150 joins and 150 leaves,
+38 of them bots killed with `kill -9` (the server notices by timeout), up to
+4 players at a time. **Passed:** everyone gone at the end, nodes back to 1255,
+no orphan nodes, objects 3018 → 3030 (they rise and fall with the player
+count, no trend over the hour), memory 61.4 → 56.6 MB (flat at 55-57 MB
+throughout, peak 58.5 MB), no errors in the log. The worst single frame,
+722 ms, came in the first minute while the bots started on the same Mac and
+the Docker VM was short of CPU; the server's own CPU then was 18 %.
+
+Where the memory and CPU go:
+- The memory is the engine's. The game's imported assets total 1.1 MB, and
+  the server has about 1,250 nodes, 1,100 of them collision shapes (the
+  street's static colliders); only the players' bodies run physics.
+  Exporting with Godot's "strip visuals" option (meshes and textures
+  replaced by placeholders on the server) was measured and not kept: idle
+  RSS 52.5 MB against 51.1 MB without it, binary 0.3 MB smaller.
+- CPU per player is the movement step (~45 µs) and the snapshot round
+  (~150 µs per tick for 4 players), measured in Phase 3. Physics at 30 Hz
+  instead of 60 saved about 40 % of the server's CPU in Phase 3; not applied
+  until it is measured on the VPS, since it changes how movement feels.
+
+Container limits for Phase 6, from these numbers: memory, about 4x the
+measured peak (256 MB) so a leak is stopped before it hurts the other apps
+on the VPS; CPU, none at first (a CPU limit throttles frames into hitches),
+to be revisited with VPS measurements.
+
 ## The VPS (inspected read-only, 2026-12-08)
 
 Ubuntu 24.04.5 aarch64, 2 cores, 5.8 GB RAM, no swap, 89 GB disk free; about
@@ -215,3 +261,10 @@ not INPUT, so a published UDP port needs no host rule; Oracle's Security List
   players; items, forged requests, the same state and drops everywhere,
   movement relayed, a late joiner, a fifth player refused as full, the stop
   file closing the session for everyone.
+- `tests/soak_server.sh [minutes] [docker]` (not in `run_all.sh`, it takes
+  long): the server alone for a minute, then four bot slots for the given
+  time, each bot staying 30-150 s and one in five killed instead of leaving,
+  then a minute empty. Fails if a player is still listed, nodes are not back
+  to the idle count, there are orphan nodes, objects grew by more than 100 or
+  memory by more than 10 MB, or the log has errors. Writes `metrics.csv`.
+  With `docker` the server is the Linux ARM64 export in a container.

@@ -39,6 +39,17 @@ var config := {}
 
 var _physics_rate := 60
 var _metrics_started_ms := 0
+## The slowest frame of each second (process + physics, ms) since the last
+## metrics line: sum, worst, samples. Godot's TIME_PROCESS monitors are not the
+## last frame's time: they hold the worst frame of the previous second and
+## change once a second, so they are sampled once a second. Average load is
+## the cpu figure.
+var _worst_sum_ms := 0.0
+var _worst_max_ms := 0.0
+var _worst_samples := 0
+## Process CPU time (seconds, from /proc) at the last metrics line; -1 where
+## there is no /proc (macOS).
+var _last_cpu_seconds := -1.0
 ## Movement counters at the last metrics line (they only grow).
 var _last_movement := {"snapshot_bytes": 0, "input_bytes": 0, "snapshots": 0, "batches": 0}
 
@@ -117,11 +128,21 @@ func start(settings: Dictionary) -> Error:
 		_add_timer(STOP_CHECK_SECONDS, _check_stop_file)
 	if config["metrics-interval"] > 0.0:
 		_add_timer(config["metrics-interval"], _print_metrics)
+		_add_timer(1.0, _sample_worst_frame)
 		_metrics_started_ms = Time.get_ticks_msec()
+		_last_cpu_seconds = process_cpu_seconds()
 	_log("started (pid %d): idle %d fps, active %d fps, metrics every %s s, stop file %s" % [
 			OS.get_process_id(), config["idle-fps"], _physics_rate, config["metrics-interval"],
 			stop_file if not stop_file.is_empty() else "none"])
 	return OK
+
+
+func _sample_worst_frame() -> void:
+	var worst := (Performance.get_monitor(Performance.TIME_PROCESS)
+			+ Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)) * 1000.0
+	_worst_sum_ms += worst
+	_worst_max_ms = maxf(_worst_max_ms, worst)
+	_worst_samples += 1
 
 
 ## True while no player is connected (the server is idling).
@@ -151,11 +172,24 @@ func _check_stop_file() -> void:
 func _print_metrics() -> void:
 	var seconds := maxf((Time.get_ticks_msec() - _metrics_started_ms) / 1000.0, 0.001)
 	_metrics_started_ms = Time.get_ticks_msec()
-	var line := "players=%d fps=%d frame_ms=%.2f physics_ms=%.2f rss_mb=%.1f nodes=%d" % [
+	var cpu := process_cpu_seconds()
+	var cpu_text := "n/a"
+	if cpu >= 0.0 and _last_cpu_seconds >= 0.0:
+		cpu_text = "%.1f" % ((cpu - _last_cpu_seconds) / seconds * 100.0)
+	_last_cpu_seconds = cpu
+	# worst_ms: the slowest frame of each second, averaged / the worst of all;
+	# a frame at 60 fps has 16.7 ms. cpu: % of one core, all threads, the
+	# average load. objects / orphans grow without bound if something leaks.
+	var line := "players=%d fps=%d worst_ms=%.2f/%.2f cpu=%s rss_mb=%.1f nodes=%d objects=%d resources=%d orphans=%d" % [
 		Network.get_player_ids().size(), Engine.get_frames_per_second(),
-		Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
-		Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
-		resident_memory_mb(), Performance.get_monitor(Performance.OBJECT_NODE_COUNT)]
+		_worst_sum_ms / maxi(_worst_samples, 1), _worst_max_ms, cpu_text, resident_memory_mb(),
+		Performance.get_monitor(Performance.OBJECT_NODE_COUNT),
+		Performance.get_monitor(Performance.OBJECT_COUNT),
+		Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT),
+		Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)]
+	_worst_sum_ms = 0.0
+	_worst_max_ms = 0.0
+	_worst_samples = 0
 	var peer := multiplayer.multiplayer_peer as ENetMultiplayerPeer
 	if peer != null and peer.host != null:
 		var host := peer.host
@@ -182,6 +216,21 @@ func _print_metrics() -> void:
 func _movement() -> MovementReplicator:
 	var world := get_tree().get_first_node_in_group(World.GROUP) as World
 	return world.get_movement() if world != null else null
+
+
+## CPU time this process has used (user + system, all threads), in seconds,
+## from Linux's /proc; -1 elsewhere.
+static func process_cpu_seconds() -> float:
+	var stat := FileAccess.open("/proc/self/stat", FileAccess.READ)
+	if stat == null:
+		return -1.0
+	var text := stat.get_line()
+	# Fields after the command name (which is in parentheses and may contain
+	# spaces): state is field 3, utime 14, stime 15, in clock ticks (100/s).
+	var fields := text.substr(text.rfind(")") + 2).split(" ")
+	if fields.size() < 13:
+		return -1.0
+	return (fields[11].to_float() + fields[12].to_float()) / 100.0
 
 
 ## Memory the process really uses (resident set), in MiB. Read from Linux's

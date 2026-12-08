@@ -58,12 +58,17 @@ func _ready() -> void:
 		var parts := arg.trim_prefix("--").split("=", true, 1)
 		_options[parts[0]] = parts[1] if parts.size() > 1 else ""
 	_main = (load(MAIN_SCENE) as PackedScene).instantiate() as Main
-	add_child(_main)
+	# At /root/Main, like in the real game: RPCs and synchronizers address
+	# nodes by path, so a probe must match an exported build (the dedicated
+	# server) too. (The root is busy adding this probe: add it next frame.)
+	get_tree().root.add_child.call_deferred(_main)
 	if _options.has("probe-report"):
 		get_tree().create_timer(float(_options["probe-report"])).timeout.connect(_report)
 
 
 func _process(delta: float) -> void:
+	if not _main.is_inside_tree():
+		return
 	var world := _main.get_world()
 	if world == null or Network.state == NetworkSession.State.CONNECTING:
 		return

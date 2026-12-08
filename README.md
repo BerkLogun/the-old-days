@@ -136,6 +136,10 @@ tests/run_lan_test.sh
 # A dedicated server with 4 players, a late joiner, a refused 5th, a clean stop (about 45 s)
 tests/run_dedicated_test.sh
 
+# Long run: a server with bots joining, leaving and crashing for N minutes, then checks for
+# leaks (nodes, objects, memory) and errors; "docker" runs the Linux ARM64 export in a container
+tests/soak_server.sh 60 docker
+
 # Screenshots of the item animations, first and third person (opens a window)
 /Applications/Godot.app/Contents/MacOS/Godot --always-on-top --path . res://tests/item_shots.tscn -- --out=/tmp/shots
 
