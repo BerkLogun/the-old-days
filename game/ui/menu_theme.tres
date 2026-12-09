@@ -1,4 +1,13 @@
-[gd_resource type="Theme" load_steps=4 format=3]
+[gd_resource type="Theme" load_steps=15 format=3]
+
+[ext_resource type="Texture2D" path="res://game/ui/icons/checkbox_on.svg" id="checkbox_on"]
+[ext_resource type="Texture2D" path="res://game/ui/icons/checkbox_off.svg" id="checkbox_off"]
+[ext_resource type="Texture2D" path="res://game/ui/icons/checkbox_on_disabled.svg" id="checkbox_on_disabled"]
+[ext_resource type="Texture2D" path="res://game/ui/icons/checkbox_off_disabled.svg" id="checkbox_off_disabled"]
+[ext_resource type="Texture2D" path="res://game/ui/icons/toggle_on.svg" id="toggle_on"]
+[ext_resource type="Texture2D" path="res://game/ui/icons/toggle_off.svg" id="toggle_off"]
+[ext_resource type="Texture2D" path="res://game/ui/icons/toggle_on_disabled.svg" id="toggle_on_disabled"]
+[ext_resource type="Texture2D" path="res://game/ui/icons/toggle_off_disabled.svg" id="toggle_off_disabled"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBox_panel"]
 bg_color = Color(0.11, 0.094, 0.082, 0.94)
@@ -36,7 +45,48 @@ content_margin_top = 6.0
 content_margin_right = 12.0
 content_margin_bottom = 6.0
 
+[sub_resource type="StyleBoxEmpty" id="StyleBox_toggle"]
+content_margin_left = 6.0
+content_margin_top = 4.0
+content_margin_right = 6.0
+content_margin_bottom = 4.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBox_toggle_hover"]
+bg_color = Color(0.29, 0.22, 0.17, 0.7)
+content_margin_left = 6.0
+content_margin_top = 4.0
+content_margin_right = 6.0
+content_margin_bottom = 4.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBox_toggle_focus"]
+draw_center = false
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.93, 0.85, 0.7, 1)
+
 [resource]
+CheckBox/icons/checked = ExtResource("checkbox_on")
+CheckBox/icons/checked_disabled = ExtResource("checkbox_on_disabled")
+CheckBox/icons/unchecked = ExtResource("checkbox_off")
+CheckBox/icons/unchecked_disabled = ExtResource("checkbox_off_disabled")
+CheckBox/styles/disabled = SubResource("StyleBox_toggle")
+CheckBox/styles/focus = SubResource("StyleBox_toggle_focus")
+CheckBox/styles/hover = SubResource("StyleBox_toggle_hover")
+CheckBox/styles/hover_pressed = SubResource("StyleBox_toggle_hover")
+CheckBox/styles/normal = SubResource("StyleBox_toggle")
+CheckBox/styles/pressed = SubResource("StyleBox_toggle")
+CheckButton/icons/checked = ExtResource("toggle_on")
+CheckButton/icons/checked_disabled = ExtResource("toggle_on_disabled")
+CheckButton/icons/unchecked = ExtResource("toggle_off")
+CheckButton/icons/unchecked_disabled = ExtResource("toggle_off_disabled")
+CheckButton/styles/disabled = SubResource("StyleBox_toggle")
+CheckButton/styles/focus = SubResource("StyleBox_toggle_focus")
+CheckButton/styles/hover = SubResource("StyleBox_toggle_hover")
+CheckButton/styles/hover_pressed = SubResource("StyleBox_toggle_hover")
+CheckButton/styles/normal = SubResource("StyleBox_toggle")
+CheckButton/styles/pressed = SubResource("StyleBox_toggle")
 Button/styles/focus = SubResource("StyleBox_button_hover")
 Button/styles/hover = SubResource("StyleBox_button_hover")
 Button/styles/normal = SubResource("StyleBox_button")

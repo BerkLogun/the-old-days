@@ -14,6 +14,30 @@ font_color = Color(1, 0.95, 0.82, 0.85)
 outline_size = 5
 outline_color = Color(0.08, 0.06, 0.05, 1)
 
+[sub_resource type="LabelSettings" id="VoiceTalking"]
+font_size = 16
+font_color = Color(1, 0.72, 0.42, 1)
+outline_size = 6
+outline_color = Color(0.08, 0.06, 0.05, 1)
+
+[sub_resource type="LabelSettings" id="VoiceMuted"]
+font_size = 14
+font_color = Color(1, 0.56, 0.5, 0.95)
+outline_size = 5
+outline_color = Color(0.08, 0.06, 0.05, 1)
+
+[sub_resource type="StyleBoxFlat" id="TalkDot"]
+bg_color = Color(1, 0.72, 0.42, 1)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.08, 0.06, 0.05, 1)
+corner_radius_top_left = 5
+corner_radius_top_right = 5
+corner_radius_bottom_right = 5
+corner_radius_bottom_left = 5
+
 [node name="Hud" type="Control"]
 layout_mode = 3
 anchors_preset = 15
@@ -23,6 +47,9 @@ grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 script = ExtResource("1_hud")
+idle_voice_text = SubResource("SmallText")
+talking_voice_text = SubResource("VoiceTalking")
+muted_voice_text = SubResource("VoiceMuted")
 
 [node name="Crosshair" type="ColorRect" parent="."]
 layout_mode = 1
@@ -95,3 +122,31 @@ offset_top = 12.0
 offset_right = 816.0
 offset_bottom = 34.0
 label_settings = SubResource("SmallText")
+
+[node name="VoiceState" type="HBoxContainer" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -476.0
+offset_top = 12.0
+offset_right = -16.0
+offset_bottom = 34.0
+grow_horizontal = 0
+mouse_filter = 2
+theme_override_constants/separation = 6
+alignment = 2
+
+[node name="TalkDot" type="Panel" parent="VoiceState"]
+visible = false
+custom_minimum_size = Vector2(10, 10)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+theme_override_styles/panel = SubResource("TalkDot")
+
+[node name="MicState" type="Label" parent="VoiceState"]
+layout_mode = 2
+label_settings = SubResource("SmallText")
+horizontal_alignment = 2
