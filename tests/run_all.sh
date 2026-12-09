@@ -34,6 +34,7 @@ run impairment tests/run_impairment_test.sh "$GODOT"
 run social tests/run_social_test.sh "$GODOT"
 run chat tests/run_chat_test.sh "$GODOT"
 run voice tests/run_voice_test.sh "$GODOT"
+run voice_e2e tests/run_voice_e2e_test.sh "$GODOT"
 run lan tests/run_lan_test.sh "$GODOT"
 run dedicated tests/run_dedicated_test.sh "$GODOT"
 

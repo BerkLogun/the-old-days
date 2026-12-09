@@ -122,7 +122,15 @@ port forwarding, CGNAT and the Tailscale / ZeroTier route.
 # Multi-instance connection test (5 real processes, about a minute)
 tests/run_multiplayer_test.sh
 
-# The whole suite: the local test and the six network tests here (about 5 minutes)
+# Voice chat over real connections: routing by distance, forgery, floods, leavers
+# (listen + dedicated; IMPAIR=..., SERVER_BINARY=... modes), about a minute
+tests/run_voice_test.sh
+
+# Voice chat end to end: each process's real VoiceClient with a synthetic microphone,
+# push-to-talk, open mic, mutes, 3D playback (SOAK=180 adds a memory soak), about 2 minutes
+tests/run_voice_e2e_test.sh
+
+# The whole suite: the local test and every network test here (about 9 minutes)
 tests/run_all.sh
 
 # Movement / animation sync test (3 real processes, about 20 s)

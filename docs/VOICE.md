@@ -6,9 +6,9 @@ player chooses how the microphone works (push-to-talk or open mic), the world
 decides who can hear them, the server decides who receives the voice, and
 each client decides how it is played (volume, per-player mute).
 
-Status: being built on branch `feature/voice-chat` (version 0.5.0). This file
-is the design and the contract between the parts; the final report lives at
-the end once measured.
+Status: built and tested on branch `feature/voice-chat` (version 0.5.0).
+This file is the design, the contract between the parts, and (at the end)
+the report with what was measured and what is still unverified.
 
 ## Audit summary (what existed)
 
@@ -33,9 +33,11 @@ microphone access (`AudioServer.set_input_device_active / get_input_frames`).
 - **Codec: Opus via the TwoVoIP GDExtension v7.0.2** (MIT; bundles libopus,
   SpeexDSP, WebRTC audio processing). Vendored in `addons/twovoip/` with only
   the macOS (universal) and Windows x86_64 libraries. Mono, 48 kHz, 20 ms
-  frames, 16 kbps VOIP, complexity 5, in-band FEC tuned for 10 % loss.
-  Measured headless on the dev Mac: encoding 20 ms takes ~0.23 ms, decoding
-  ~0.02 ms; packets ~40–60 bytes.
+  frames, 20 kbps VOIP, complexity 5, in-band FEC tuned for 10 % loss
+  (at 16 kbps libopus never adds the FEC data, so 20 kbps is the floor).
+  WebRTC conditioner: moderate denoise, no AGC, no echo cancelling.
+  Measured on the dev Mac: under 1 % of one core per talker for
+  conditioning + encoding; packets average ~44 bytes.
 - **Transport: the existing ENet connection**, RPCs on `Network.CHANNEL_VOICE`
   (2), transfer mode `unreliable` (unsequenced: never retransmitted, never
   blocks movement or reliable traffic; the receiver reorders by sequence
@@ -140,6 +142,19 @@ the service's distances. Small reorder/jitter buffer keyed by sequence
 dropped, gaps filled with FEC from the next packet or PLC), ends a spurt on
 `FLAG_END` or `TALK_END_TIMEOUT_MS`. Per-player mute and volume.
 
+Details as built: playback starts once `JITTER_TARGET_FRAMES` arrived (or the
+END, or 120 ms passed); the target queue grows by a frame each time playback
+runs dry mid-spurt (up to 12) and gives one back per spurt; a missing packet
+is given up only when the queue is nearly empty (the frame right before the
+next packet comes back from its FEC data, older ones by PLC); more than 6
+queued skips back to 3 (this also drops voice held up by a network stall);
+a sequence jump over 24 starts a new spurt. Each spurt is its own
+`AudioStreamPlaybackOpus` (`max_polyphony` 2 so the last one can finish).
+Godot's 3D attenuation (checked in the engine source): inverse distance
+from `unit_size`, plus `volume_db`, capped at `max_db`, then multiplied by
+`1 - distance / max_distance`, so voices fade smoothly to silence at the
+hearing distance.
+
 ### Player hooks (`game/player/player.gd`)
 
 `get_voice_anchor() -> Node3D` (mouth socket / `VisualRoot`; null on a
@@ -158,3 +173,130 @@ binding, input device, mic level + live meter with the open-mic threshold
 mark, mic mute, voice volume, and the players in the session with mute and
 volume. The HUD shows the local mic state (off / unavailable / push-to-talk
 key / open mic / transmitting / muted).
+
+Server hardening found in testing: `_submit_voice` / `_set_receiving` take
+untyped arguments (Godot sends a lone `PackedByteArray` argument raw, so an
+empty one arrives as *no* argument and a typed parameter made the engine log
+an error per packet); refusals are counted by reason (`refused_rate`,
+`refused_sender`, `refused_invalid` in `get_stats()`) and summed up in the log
+at most every 5 s; NaN or infinite distances are ignored.
+
+Failure handling: no TwoVoIP classes, or a codec that won't initialize →
+"voice unavailable" with the reason in the Voice page and HUD, text chat and
+play unaffected. A microphone that can't be opened or delivers nothing (no
+device, permission denied, unplugged) is reported and retried after 5 s,
+doubling up to 60 s; a machine with no audio device at all (Godot's Dummy
+driver) never tries. A saved device that is missing falls back to the
+default without forgetting the choice. Unread input older than 200 ms is
+dropped, never sent late. Malformed packets are dropped and counted on both
+sides, rate-limited logs prefixed `[Voice]`.
+
+## Tests
+
+| Test | What | Result (2026-12-09) |
+|---|---|---|
+| `tests/local/test_voice.gd` | wire format, every malformed case, sequence wrap, routing in-process (distance boundary ± margin, voice off, self, unknown/unconnected senders, rate limit), `--voice-range` parsing | 144 checks pass |
+| `tests/local/test_voice_client.gd` | push-to-talk gate (incl. disabled while typing/menu), open-mic gate with hang and pre-roll, silence not sent, mic mute, live mode/enable switches, stale input, decode with reordering, duplicates, late, loss (FEC + PLC), malformed and oversized packets, per-player mute/volume, anchor and indicator, `/mute` `/unmute` `/voice`, mic failures incl. no audio device | 119+ checks pass |
+| `tests/local/test_voice_ui.gd` | Voice page controls ↔ Settings, key capture (free key / refused W / Esc cancels), missing device display, monitoring on open/close, null and unavailable voice, player rows, HUD texts, saving | 100 checks pass |
+| `tests/run_voice_test.sh` | real ENet, listen + dedicated: in-range delivery, out-of-range none, never yourself, voice off, forged RPCs refused, malformed refused, flood cut, impersonation impossible, `--voice-range`, mid-talk leave, late join, stop mid-talk, chat and movement unaffected; `IMPAIR=`/`PAUSE=`/`SERVER_BINARY=` modes | 219 checks pass; in range 1100/1100, 2117/2117, 450/450 |
+| `tests/run_voice_e2e_test.sh` | the real VoiceClient pipeline across processes with a synthetic microphone: PTT, open mic, mode switch, mic mute, local per-player mute, voice off/on without reconnecting, indicator timing, voice follows the drawn body, 3 talkers at once, dedicated `--voice-range=25`, leaver, late joiner, stop file; `SOAK=180` memory soak | listen 85/85, dedicated 95/95, soak 39/39 |
+| `tests/run_all.sh` | everything above plus every older network test | see the report below |
+
+## Report (2026-12-09)
+
+### Measured
+
+All on the M-series dev Mac; the server figures are the **Linux ARM64
+release export in Docker** (no TwoVoIP in it), 4 players standing within
+range, continuous talking, three 10 s samples per phase. (Taken with the
+first 16 kbps setting; the end-to-end runs at the final 20 kbps averaged
+43.9 B per packet against 43.5 B, so the figures hold.)
+
+| Server | Idle, nobody | 4 players silent | 2 talkers | 4 talkers |
+|---|---|---|---|---|
+| CPU (% of one core) | 0.6 % | 12.1-15.5 % | 14.5-14.7 % | 15.9-16.0 % |
+| RSS | 64.0 MB | 60.1-61.0 MB | 61.0 MB | 61.0 MB |
+| ENet sent | 0 | 4.0-4.1 KB/s, 92-95 pps | 22.3 KB/s, 395 pps | 40.4 KB/s, 694 pps |
+| ENet received | 0 | 3.7 KB/s, 134 pps | 9.4 KB/s, 234 pps | 15.0 KB/s, 334 pps |
+
+The silent column matches the earlier baseline (docs/DEDICATED_SERVER.md:
+standing 4.4 / 3.8 KB/s). Voice adds about 1.5 CPU points per two talkers on
+the Mac container and no memory. Rule of thumb: each talker costs the server
+~2.8 KB/s in and ~3 KB/s out per listener in range (packets ~44 B + ~13 B
+ENet/RPC overhead + 28 B UDP/IP not counted by ENet).
+
+| Client (headless, same Mac) | Result |
+|---|---|
+| CPU, in session idle / talking / talking + hearing 2 | 17.2 % / 19.5-19.8 % / 19.2 % of one core (the game itself is most of it) |
+| Opus encode / decode | ~4.6 ms / 1.2-2.5 ms per second of audio |
+| Upload while talking (all traffic) | 3.8-4.0 KB/s (idle ~0.9 KB/s) |
+| Download with 1 / 3 talkers in range | 4.1-4.3 / 10.2 KB/s (idle ~1.0 KB/s) |
+| Memory over a 180 s talk soak | 94.6 → 97.9 MB, slope ≤ 0; nodes, objects, speakers, buffers flat |
+| Mic sample → packet sent | median 4 ms, p95 8 ms |
+| Packet hop | listen host 2-6 ms; via a dedicated server 12-13 ms median (it runs at 60 fps), p95 23 ms |
+| First sample of a spurt → first decoded frame | 68-78 ms |
+| Sample → played (Dummy driver, see limitations) | median 100-137 ms, p95 140-210 ms |
+
+Network impairment (dedicated, clients through `tests/udp_impair.py`, each
+direction): 50 ms / 15 ms jitter / 2 % loss → 95.3 % of packets arrive
+(expected ≈ (1 − loss)²); 100 / 30 / 5 % → 90.4 %; Wi-Fi-like 200 ms
+bursts → 100 %; a 3 s outage → sessions continue, the held voice arrives
+late and is skipped down by the jitter buffer; 10 s → the server drops the
+players cleanly after its 8 s timeout. Chat and movement kept working in
+every profile. Proximity: the engine gain on a listener was 0.566 at 3 m,
+0.033 at 15 m, 0 at 43 m (20 m range); the measured Voice bus peaks were
+24.2 dB apart for the 3 m and 15 m speakers against 24.6 dB predicted.
+
+### Compatibility and deployment
+
+- **Windows x86_64 client**: `libtwovoip.windows.template_{debug,release}.x86_64.dll`
+  ship inside the export automatically (Godot copies GDExtension libraries
+  next to the .exe). Not run here (no Windows/Wine on the dev Mac); Windows
+  may ask for microphone permission under Settings → Privacy → Microphone.
+- **macOS client**: universal framework (ad-hoc signed; the export re-signs
+  it). The macOS preset now requests the microphone entitlement and has a
+  usage description; macOS asks the player once.
+- **Linux ARM64 dedicated server**: unchanged dependencies; the export
+  excludes `addons/twovoip/*` (checked: no addon files or `extension_list.cfg`
+  in the PCK) and runs in Docker with no GDExtension messages. Only the new
+  `--voice-range` / `OLDDAYS_VOICE_RANGE` option.
+- **Protocol**: version 0.5.0. 0.4.0 clients are refused by a 0.5.0 server
+  with the usual version message (new RPCs), so server and clients update
+  together.
+- **Licences**: TwoVoIP is MIT (`addons/twovoip/LICENSE.txt`); it bundles
+  libopus, SpeexDSP and WebRTC audio processing (BSD-3-Clause) and Abseil
+  (Apache-2.0). Their notices belong in the game's credits / third-party
+  notices with a release.
+
+### Known limitations
+
+- **Not verified with real hardware**: a real microphone, real speakers or
+  headphones (3D direction by ear), the macOS permission prompt, unplugging a
+  device mid-game, real playout latency (headless tests use Godot's Dummy
+  driver, which plays in coarse blocks a little slower than real time, so
+  speakers there skip 2-4 % of frames), Windows, and two computers over the
+  internet. These need a playtest (checklist below).
+- FEC and concealment are tested by feeding lost packets to a speaker, not
+  through a lossy link end to end (the impairment runs measure arrival, not
+  decoding).
+- After a network stall the server forwards held voice late; the client's
+  queue skips it down to ~60 ms rather than playing it all.
+- The dedicated server forwards voice once per frame (60 fps), adding ~8 ms
+  on average compared with the listen host.
+- Players turning voice off also stop receiving (by design); a player with
+  voice on but no microphone still hears others.
+- Per-player mute and volume last for the session (peer ids change between
+  sessions).
+
+### Playtest checklist (needs people and microphones)
+
+1. Two machines (ideally one Windows), join the server; Esc → Voice chat...:
+   the meter moves when you speak; pick the right input device.
+2. Push-to-talk (V): the HUD shows TALKING only while held; the other player
+   hears you, from your direction, quieter as you walk apart, gone past 20 m.
+3. Switch to Open mic without leaving: speech is sent, room noise is not
+   (adjust Open-mic sensitivity), first and last syllables are not cut.
+4. Mute my microphone; mute the other player in the list / `/mute name`;
+   per-player volume; Voice volume.
+5. Type in chat while holding V: nothing is sent while the chat is open.
+6. Restart the game: mode, key, device, levels are remembered.
