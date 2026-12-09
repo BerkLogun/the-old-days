@@ -1,7 +1,8 @@
-[gd_scene load_steps=21 format=3]
+[gd_scene load_steps=22 format=3]
 
 [ext_resource type="Script" path="res://game/world/greybox_block.gd" id="1_block"]
 [ext_resource type="Script" path="res://game/world/world.gd" id="2_world"]
+[ext_resource type="Script" path="res://game/chat/chat_service.gd" id="10_chat"]
 [ext_resource type="Script" path="res://game/network/player_spawner.gd" id="3_spawner"]
 [ext_resource type="Script" path="res://game/items/dropped_item_spawner.gd" id="4_drop_spawner"]
 [ext_resource type="Script" path="res://game/interaction/interaction_service.gd" id="5_interactions"]
@@ -301,3 +302,6 @@ script = ExtResource("5_interactions")
 
 [node name="MovementReplicator" type="Node" parent="."]
 script = ExtResource("9_movement")
+
+[node name="Chat" type="Node" parent="."]
+script = ExtResource("10_chat")

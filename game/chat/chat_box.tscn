@@ -1,0 +1,81 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/chat/chat_box.gd" id="1_chat_box"]
+
+[sub_resource type="StyleBoxFlat" id="HistoryStyle"]
+bg_color = Color(0.08, 0.06, 0.05, 0.45)
+content_margin_left = 8.0
+content_margin_top = 4.0
+content_margin_right = 8.0
+content_margin_bottom = 4.0
+
+[sub_resource type="StyleBoxFlat" id="FieldStyle"]
+bg_color = Color(0.08, 0.06, 0.05, 0.7)
+border_width_bottom = 1
+border_color = Color(0.79, 0.69, 0.53, 0.8)
+content_margin_left = 8.0
+content_margin_top = 3.0
+content_margin_right = 8.0
+content_margin_bottom = 3.0
+
+[sub_resource type="StyleBoxEmpty" id="NoFocus"]
+
+[sub_resource type="Theme" id="ChatTheme"]
+LineEdit/colors/caret_color = Color(1, 0.95, 0.82, 1)
+LineEdit/colors/font_color = Color(1, 0.95, 0.82, 1)
+LineEdit/colors/font_placeholder_color = Color(1, 0.95, 0.82, 0.45)
+LineEdit/font_sizes/font_size = 16
+LineEdit/styles/focus = SubResource("NoFocus")
+LineEdit/styles/normal = SubResource("FieldStyle")
+RichTextLabel/colors/default_color = Color(1, 0.95, 0.82, 1)
+RichTextLabel/colors/font_outline_color = Color(0.08, 0.06, 0.05, 1)
+RichTextLabel/constants/line_separation = 0
+RichTextLabel/constants/outline_size = 5
+RichTextLabel/font_sizes/normal_font_size = 16
+
+[node name="ChatBox" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme = SubResource("ChatTheme")
+script = ExtResource("1_chat_box")
+
+[node name="History" type="PanelContainer" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 16.0
+offset_top = -136.0
+offset_right = 476.0
+offset_bottom = -136.0
+grow_vertical = 0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("HistoryStyle")
+
+[node name="Lines" type="VBoxContainer" parent="History"]
+unique_name_in_owner = true
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 1
+alignment = 2
+
+[node name="Field" type="LineEdit" parent="."]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 16.0
+offset_top = -132.0
+offset_right = 476.0
+offset_bottom = -102.0
+grow_vertical = 0
+placeholder_text = "Say something, or /help"
+context_menu_enabled = false

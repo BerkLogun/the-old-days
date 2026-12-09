@@ -36,6 +36,7 @@ CONTROLS
   E             pick up what you look at
   Esc           menu: mouse sensitivity, volume, resume, leave, quit
                 (the game goes on for everyone while it is open)
+  Enter         chat: type, Enter to send, Esc to cancel; /help lists commands
 
 Everyone has one cigarette, a lighter and one beer. The bottom of the screen
 always shows what the keys do right now.
