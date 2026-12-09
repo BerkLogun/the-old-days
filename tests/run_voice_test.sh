@@ -449,7 +449,7 @@ run_dedicated() { # port, client-port, label
 	sleep 0.5
 	start Cem "${common[@]}" --voice-talk="5:1.5|12:2" --voice-chat="2|12.5|13.5"
 	sleep 0.5
-	start Dan --join=127.0.0.1 --port="$join_port" --voice-players=4 --voice-talk="6:4" --voice-chat="2" --voice-quit=8
+	start Dan --join=127.0.0.1 --port="$join_port" --voice-players=4 --voice-talk="6:4" --voice-chat="4" --voice-quit=8
 	sleep_until 9
 	start Late --join=127.0.0.1 --port="$join_port" --voice-players=4 --voice-quit=$quit --voice-talk="12:2|16:8" \
 		--voice-chat="12.5|13.5"
