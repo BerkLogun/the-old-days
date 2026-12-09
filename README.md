@@ -6,6 +6,7 @@ Godot 4.7.2, GDScript, Compatibility renderer.
 ![A session: you with an open beer, a friend taking a drag](docs/screenshots/02_overview.png)
 
 Full report with screenshots and test results: [docs/REPORT.md](docs/REPORT.md).
+The dedicated server and internet play: [docs/SERVER_REPORT.md](docs/SERVER_REPORT.md).
 
 ## Status: PoC v0.1, Milestone 5 (tested over LAN, Windows build, distribution)
 
