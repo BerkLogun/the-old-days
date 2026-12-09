@@ -31,20 +31,32 @@ static func make_header(sequence: int, flags := 0) -> PackedByteArray:
 	var bytes := PackedByteArray()
 	bytes.resize(HEADER_BYTES)
 	bytes[0] = (VERSION << 4) | (flags & 0x0F)
-	bytes.encode_u16(1, sequence % SEQUENCE_MODULO)
+	# posmod, not %: GDScript's % keeps the sign, and a negative number
+	# would not wrap into 0..65535.
+	bytes.encode_u16(1, posmod(sequence, SEQUENCE_MODULO))
 	return bytes
 
 
-## True if [param packet] is a well-formed client packet: right version, no
-## unknown flags, Opus data present (except in an END packet), and not
-## larger than VoiceConfig.MAX_PACKET_BYTES.
-static func is_valid_client_packet(packet: PackedByteArray) -> bool:
-	if packet.size() < HEADER_BYTES or packet.size() > VoiceConfig.MAX_PACKET_BYTES:
+## True if [param packet] holds a well-formed client packet from
+## [param offset] on (0 for a client packet, SPEAKER_BYTES for one from the
+## server): right version, no unknown flags, Opus data present (except in an
+## END packet), and the client packet not larger than
+## VoiceConfig.MAX_PACKET_BYTES.
+static func is_valid_client_packet(packet: PackedByteArray, offset := 0) -> bool:
+	var size := packet.size() - offset
+	if offset < 0 or size < HEADER_BYTES or size > VoiceConfig.MAX_PACKET_BYTES:
 		return false
-	var header := packet[0]
+	var header := packet[offset]
 	if header >> 4 != VERSION or (header & 0x0F) & ~KNOWN_FLAGS != 0:
 		return false
-	return packet.size() > HEADER_BYTES or (header & FLAG_END) != 0
+	return size > HEADER_BYTES or (header & FLAG_END) != 0
+
+
+## True if [param packet] is a well-formed server-to-listener packet: a
+## speaker id, then a valid client packet. (The speaker id itself is the
+## server's word; a listener can't check it.)
+static func is_valid_listener_packet(packet: PackedByteArray) -> bool:
+	return is_valid_client_packet(packet, SPEAKER_BYTES)
 
 
 ## The server's packet for listeners: [param speaker_id] then the client's

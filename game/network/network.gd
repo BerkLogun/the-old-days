@@ -57,17 +57,19 @@ const PEER_TIMEOUT_MS := 8000
 ## reliable and unreliable messages apart; but unreliable *ordered* ones on
 ## the same channel drop anything older than the newest that arrived, so
 ## each stream of them gets its own: movement (inputs and snapshots) here,
-## voice chat later. Channel 0 is everything else.
+## voice chat (CHANNEL_VOICE) next. Channel 0 is everything else.
 ## (ENetMultiplayerPeer is created with Godot's default channel count, the
 ## most ENet allows. Don't pass a count to create_server/create_client: it is
 ## the total, including the channels Godot itself uses, and a small one there
 ## silently dropped a third of the movement inputs.)
 const CHANNEL_MOVEMENT := 1
+## Voice chat packets (VoiceService), unreliable and unsequenced: never
+## resent, never dropped for being older than another, apart from movement.
+const CHANNEL_VOICE := 2
 ## ENet packet compression, for benchmarking only (Main's --compression):
 ## both ends must use the same. Off by default; see docs/DEDICATED_SERVER.md
 ## for why.
 static var compression := ENetConnection.COMPRESS_NONE
-const CHANNEL_VOICE := 2
 ## ENet's throttle measuring interval (its default); see _configure_peer.
 const THROTTLE_INTERVAL_MS := 5000
 ## How long a closing connection keeps running so final messages (like the
