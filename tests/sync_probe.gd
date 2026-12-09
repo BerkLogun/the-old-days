@@ -22,6 +22,11 @@ var _main: Main
 var _options := {}
 var _started := false
 var _stats := {}  # peer name -> Dictionary
+## Clients: round-trip time to the server (ms, ENet's smoothed value) sampled
+## every 0.5 s from the script's start, and the snapshot count at the start.
+var _rtt_samples: Array[float] = []
+var _snapshots_at_start := 0
+var _started_ms := 0
 
 
 func _ready() -> void:
@@ -63,7 +68,14 @@ func _observe(player: Player, _delta: float) -> void:
 		"last": player.get_visual_position(), "start": player.get_visual_position(),
 		"moving_frames": 0, "stalled_frames": 0, "max_step": 0.0, "states": {},
 		"last_move_time": 0.0, "first_move_time": -1.0, "pending_stalls": 0, "max_speed": 0.0, "last_time": 0.0, "spikes": 0,
+		"last_render": 0.0,
 	})
+	var psync := player.get_node("PlayerSync") as PlayerSync
+	# The moment the drawing shows (sender clock): how far it moved this frame
+	# tells a clock jump from a jump in the data.
+	var render: float = player.remote_sample_time - float(psync.get("_clock_offset")) - psync.get_delay()
+	var render_step: float = render - s.last_render
+	s.last_render = render
 	var drawn := player.get_visual_position()
 	var step := Vector2(drawn.x - s.last.x, drawn.z - s.last.z).length()
 	var now := Time.get_ticks_usec() / 1_000_000.0
@@ -81,12 +93,13 @@ func _observe(player: Player, _delta: float) -> void:
 			s.max_speed = maxf(s.max_speed, step / real_delta)
 			if step / real_delta > SPIKE_SPEED:
 				s.spikes += 1
-				var sync := player.get_node("PlayerSync")
-				var snaps: Array = sync.get("_snapshots")
-				print("[Probe spike] peer=%s t=%.3f step=%.3f dt=%.4f offset=%.4f target=%.4f snaps=%d span=%.3f" % [
-						player.name, now, step, real_delta, sync.get("_clock_offset"),
-						sync.get("_target_clock_offset"), snaps.size(),
-						snaps.back().time - snaps.front().time if snaps.size() > 0 else 0.0])
+				var snaps: Array = psync.get("_snapshots")
+				var around := ""
+				for i in mini(3, snaps.size()):
+					around += " %.3f@%s" % [snaps[i].time - render, _fmt(snaps[i].position)]
+				print("[Probe spike] peer=%s t=%.3f step=%.3f dt=%.4f render_step=%.4f delay=%.3f offset-target=%.4f snaps=%d next:%s" % [
+						player.name, now, step, real_delta, render_step, psync.get_delay(),
+						float(psync.get("_clock_offset")) - float(psync.get("_target_clock_offset")), snaps.size(), around])
 		s.last_move_time = now
 	elif s.first_move_time >= 0.0:
 		s.pending_stalls += 1  # only counted if the player moves again afterwards
@@ -96,6 +109,10 @@ func _observe(player: Player, _delta: float) -> void:
 
 func _run_script() -> void:
 	var started := Time.get_ticks_msec()
+	_started_ms = started
+	_snapshots_at_start = _main.get_world().get_movement().snapshots_received
+	if not multiplayer.is_server():
+		_sample_rtt()
 	var me := _local_player()
 	if _options.has("probe-walk"):
 		await get_tree().create_timer(1.0).timeout
@@ -126,6 +143,18 @@ func _run_script() -> void:
 			movement.snapshots_received, Engine.physics_ticks_per_second])
 	print("[Probe inputs] sent=%d received=%d refused=%d" % [movement.batches_sent, movement.batches_received,
 			movement.batches_refused])
+	if not multiplayer.is_server() and not _rtt_samples.is_empty():
+		var sorted := _rtt_samples.duplicate()
+		sorted.sort()
+		var server := (multiplayer.multiplayer_peer as ENetMultiplayerPeer).get_peer(1)
+		var seconds := (Time.get_ticks_msec() - _started_ms) / 1000.0
+		var snapshots := movement.snapshots_received - _snapshots_at_start
+		var expected := seconds * MovementReplicator.snapshot_hz
+		print("[Probe link] rtt_ms=%.0f/%.0f/%.0f rtt_var_ms=%.0f enet_loss=%.3f snapshots=%d expected=%.0f snapshot_loss=%.3f" % [
+				sorted[0], sorted[sorted.size() / 2], sorted[-1],
+				server.get_statistic(ENetPacketPeer.PEER_ROUND_TRIP_TIME_VARIANCE),
+				server.get_statistic(ENetPacketPeer.PEER_PACKET_LOSS) / float(ENetPacketPeer.PACKET_LOSS_SCALE),
+				snapshots, expected, maxf(0.0, 1.0 - snapshots / expected)])
 	if multiplayer.is_server():
 		for player in _players().get_children():
 			var queue: ServerInputQueue = player.get("_inputs")
@@ -147,6 +176,15 @@ func _run_script() -> void:
 			(player.get_node("PlayerSync") as PlayerSync).get_delay(), _fmt(player.global_position)])
 	await get_tree().create_timer(2.0).timeout
 	_main.quit()
+
+
+func _sample_rtt() -> void:
+	while is_inside_tree() and multiplayer.multiplayer_peer is ENetMultiplayerPeer:
+		var server := (multiplayer.multiplayer_peer as ENetMultiplayerPeer).get_peer(1)
+		if server == null:
+			return
+		_rtt_samples.append(server.get_statistic(ENetPacketPeer.PEER_ROUND_TRIP_TIME))
+		await get_tree().create_timer(0.5).timeout
 
 
 func _local_player() -> Player:

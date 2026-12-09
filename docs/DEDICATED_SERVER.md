@@ -300,8 +300,57 @@ drop; the server's own memory is the 40 MB anonymous part.
 
 Checked over the internet: four players join, see each other walk and smoke
 (each counted the same 36 drags), and leave at the same moment without an
-error; `docker stop` / redeploy close the session cleanly. Internet
-conditions (latency, loss, reconnects) are Phase 7.
+error; `docker stop` / redeploy close the session cleanly. Latency, loss,
+outages and crashes: Phase 7, below.
+
+## Internet and resilience (Phase 7), measured
+
+All against the deployed server on the VPS, players on the developer's Mac
+(home internet). The server sits about 85-100 ms round trip away.
+
+Movement over the real internet (`SERVER=92.5.57.199:7777
+tests/run_sync_test.sh`: Alice and Bob walk, turn, sprint and jump, Cem
+watches; every pair is checked for smoothness and final position), and the
+same with `tests/udp_impair.py` adding a bad connection on top:
+
+| Connection | Round trip (median) | Snapshots lost | Result |
+|---|---|---|---|
+| Home internet as it is | 83-99 ms | 0 % | pass; 0 corrections of the own player's prediction |
+| + 50 ms, 0-15 ms jitter, 2 % loss each way | 215-220 ms | 2.4-4.2 % | pass |
+| + 100 ms, 0-30 ms jitter, 5 % loss each way | 320-340 ms | 3.4-6.2 % | 1 of 2 runs failed the "at most 2 visible jumps" check (3) |
+| + Wi-Fi bursts (20 ms, delivered every 200 ms) | 335-348 ms | 0-0.3 % | pass; the drawing delay grew to 0.22 s |
+
+The jumps on the poorest connection are buffer underruns: a snapshot is lost
+and the next one comes late, so the watcher has nothing newer than the moment
+it is drawing; the player pauses for a moment, then catches up in one frame
+(up to ~0.5 m). The adaptive delay grows after it happens, not before. Your
+own movement is unaffected (predicted; 0 corrections in every run). See
+KNOWN_ISSUES.md.
+
+Resilience (`tests/run_resilience_test.sh`; it uses all 4 slots, restarts
+and crashes the game's container, and disconnects anyone playing):
+
+| What happens | What players see | Measured |
+|---|---|---|
+| A player's network stops for 3 s | nothing; they stay in the game | kept by the server |
+| A player's network stops for 15 s | "Lost connection to the host."; the others see them leave | 11-12 s |
+| A player's game crashes | the others see them leave | dropped after 9-11 s |
+| Players join again after either | normal join | about 1 s |
+| A 5th player | "The game is full (4 players)." | |
+| The server restarts (`docker restart`, as a redeploy) | "The host closed the game." at once | back after 3 s, joinable 1 s later |
+| The server process crashes | "Lost connection to the host." | ~12 s; Docker restarts the container by itself (`unless-stopped`), joinable again 16 s after the crash |
+
+There is no automatic reconnect: after any of these, players join again from
+the menu.
+
+Churn over the internet (`tests/soak_server.sh 30 remote`): 90 joins and 90
+leaves (20 of them crashes), up to 4 players at a time, about 26 minutes with
+players. **Passed:** nodes back to 1257, objects 3021 → 3031, memory flat
+(84.2 → 84.1 MB RSS), no orphans, no errors; CPU 2.7 % of a core on average
+with players (3.8 % at most), slowest frame 6.6 ms, traffic 4.1 / 3.0 KB/s.
+The Mac running the bots went to sleep during the run, so it lasted 7.9 hours
+in all, most of it with nobody connected; the bots cut off by the sleep were
+timed out and dropped normally, and the server's numbers stayed flat.
 
 ## The VPS (inspected read-only, 2026-12-08)
 
@@ -339,3 +388,11 @@ answer, so `ping` doesn't work against the VPS.
   joining through the published port, `docker stop` telling them the server
   closed and exiting 0 within 8 s, no errors (the release build's known
   shutdown line aside, KNOWN_ISSUES.md).
+- `SERVER=host:port tests/run_sync_test.sh` (optionally with `IMPAIR=...`):
+  the movement sync test against a running server instead of a local host;
+  each client also reports its round trip and snapshot loss.
+- `tests/run_resilience_test.sh`: the deployed server under network
+  outages, crashed players, a full server, a restart and a crash (needs the
+  server empty and SSH to the VPS; see Phase 7 above).
+- `tests/soak_server.sh [minutes] remote`: the churn soak against the
+  deployed server over the internet.

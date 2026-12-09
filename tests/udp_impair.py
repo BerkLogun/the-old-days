@@ -107,7 +107,10 @@ def main() -> int:
                     upstream = upstream_of.get(address)
                     if upstream is None:
                         upstream = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-                        upstream.bind(("127.0.0.1", 0))
+                        # Loopback for a local server; any interface for a
+                        # remote one (a loopback socket can't reach it).
+                        local = args.target_host in ("127.0.0.1", "localhost")
+                        upstream.bind(("127.0.0.1" if local else "0.0.0.0", 0))
                         upstream.setblocking(False)
                         upstream_of[address] = upstream
                         client_of[upstream] = address

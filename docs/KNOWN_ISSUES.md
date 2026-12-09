@@ -19,6 +19,20 @@ will be dealt with, or why it is accepted.
   0; harmless. `tests/run_container_test.sh` lets exactly this line through
   after "leaving the session" and fails on anything else.
 
+- **On a very poor connection others can pause and catch up.** Around 330 ms
+  round trip with 5 % loss, a lost snapshot followed by a late one leaves a
+  watcher with nothing newer to draw: the player stops for a moment, then
+  jumps up to ~0.5 m (0-3 times in 12 s in the Phase 7 tests). The drawing
+  delay grows after such a gap, not before. Fixes would be a longer base
+  delay for everyone, or continuing the player's last motion briefly
+  (extrapolation) until the late snapshot arrives. Your own movement is
+  unaffected.
+
+- **No automatic reconnect.** After a lost connection, a server restart or a
+  redeploy, players are back in the menu and join again by hand. A redeploy
+  disconnects everyone (Coolify can't do rolling updates with a fixed host
+  port).
+
 - **A crashed player is sometimes dropped late (~15 s instead of ~8 s).**
   Seen once in about 15 LAN test runs (its limit is 12 s, so that run fails).
   ENet checks for a timeout only when an unacknowledged packet is due to be
