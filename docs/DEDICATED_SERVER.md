@@ -270,6 +270,9 @@ nothing is built on the VPS.
   - Healthcheck off (Coolify's checks are HTTP; the server is UDP only).
   - Memory limit 256 MB, memory + swap 256 MB; no CPU limit.
   - Restart policy `unless-stopped` (Coolify's default).
+  - Environment variables `OLDDAYS_MAX_PLAYERS=4`, `OLDDAYS_METRICS_INTERVAL=60`
+    (the image's defaults, set explicitly). Image `0.3.0-a963da1` since
+    2026-12-09.
   - With a host port mapped, Coolify can't do rolling updates: a redeploy
     stops the old container (players are told the server closed) and
     starts the new one. The server was unreachable for about 8 s.
@@ -352,60 +355,75 @@ The Mac running the bots went to sleep during the run, so it lasted 7.9 hours
 in all, most of it with nobody connected; the bots cut off by the sleep were
 timed out and dropped normally, and the server's numbers stayed flat.
 
-## Scalability (Phase 8), in progress
+## Scalability (Phase 8), measured
 
 `tests/bench_scale.sh` adds bots in steps; every bot walks in circles and
 smokes and drinks the whole time, the busiest a player gets. At each step
-three 10 s metrics lines with exactly that many players are averaged.
+three 10 s metrics lines with exactly that many players are averaged. Bots
+ran on a Mac over home internet; every one kept sending its 30 input batches
+a second at every step, so the Mac wasn't the bottleneck.
 
-**Measured, server in Docker on the Mac (Linux ARM64 export, 2026-12-09):**
+**Measured on the VPS (image 0.3.0-a963da1, 2026-12-09):**
 
-| Players | CPU (one core) | Memory (RSS) | Server upload | Server download | Snapshot payload |
+| Players | CPU (one core) | Slowest frame, avg / max | Memory (RSS) | Server upload | Server download |
 |---|---|---|---|---|---|
-| 1 | 12.4 % | 57.0 MB | 1.0 KB/s | 1.2 KB/s | 0.7 KB/s |
-| 2 | 13.6 % | 56.9 MB | 2.6 KB/s | 2.5 KB/s | 2.0 KB/s |
-| 4 | 12.3 % | 56.9 MB | 7.4 KB/s | 4.9 KB/s | 6.2 KB/s |
-| 8 | 14.2 % | 57.2 MB | 23.7 KB/s | 9.9 KB/s | 21.3 KB/s |
-| 12 | 13.6 % | 57.1 MB | 49.1 KB/s | 14.8 KB/s | 45.4 KB/s |
-| 16 | 16.9 % | 57.1 MB | 83.3 KB/s | 19.8 KB/s | 78.3 KB/s |
-| 24 | 20.1 % | 56.9 MB | 179 KB/s | 29.7 KB/s | 171 KB/s |
-| 32 | 25.4 % | 57.9 MB | 310 KB/s | 39.6 KB/s | 300 KB/s |
+| 1 | 2.3 % | 2.2 / 6.7 ms | 84.4 MB | 1.0 KB/s | 1.2 KB/s |
+| 2 | 3.1 % | 2.8 / 8.7 ms | 84.4 MB | 2.5 KB/s | 2.5 KB/s |
+| 4 | 3.8 % | 2.5 / 7.4 ms | 84.4 MB | 7.4 KB/s | 4.9 KB/s |
+| 8 | 5.9 % | 3.4 / 6.0 ms | 84.4 MB | 23.8 KB/s | 9.9 KB/s |
+| 12 | 8.1 % | 4.8 / 13.7 ms | 84.4 MB | 49.0 KB/s | 14.8 KB/s |
+| 16 | 10.1 % | 5.9 / 18.0 ms | 84.4 MB | 83.3 KB/s | 19.7 KB/s |
+| 24 | 15.6 % | 10.2 / 21.4 ms | 85.0 MB | 180 KB/s | 29.7 KB/s |
+| 32 | 21.7 % | 11.2 / 22.3 ms | 85.8 MB | 311 KB/s | 39.7 KB/s |
 
-All 32 bots joined, no errors, and every bot kept sending its 30 input
-batches a second (the Mac kept up). Upload and download are ENet totals
-without IP/UDP headers (add 28 bytes per packet: 778 packets/s up at 32).
+"Slowest frame" is the worst frame of each second (average over the step /
+highest). The server held 60 fps in every metrics line at every step; all 32
+bots joined; no errors. Upload and download are ENet totals without IP/UDP
+headers (add 28 bytes per packet: 789 packets/s up at 32, about 22 KB/s).
 
-The frame times from this run are not usable: Docker's VM on the Mac pauses
-the server while the bots load the Mac, so even 1-2 players show frames of
-100 ms and more. Neither CPU nor frame time carries over to the VPS, which
-used about a third of this CPU at 4 players. **The VPS run below is still
-to do; until then the capacity figures here are estimates.**
+The same run with the server in Docker on the Mac gave the same traffic to
+the byte but CPU of 12-25 % and 100 ms+ frames even at 1-2 players: Docker's
+VM there pauses the server while the bots load the Mac. Its CPU and frame
+figures are not used.
 
 **Traffic follows the snapshot format exactly.** Each player gets 20
 snapshots a second of 35 bytes plus 14 per other player who is moving:
 
-    server upload  ~ N x 20 x (35 + 14 (N - 1))  bytes/s payload  (+ about 13 B
-                     ENet/RPC and 28 B IP/UDP per packet, ~24 packets/s per player)
+    server upload   ~ N x 20 x (35 + 14 (N - 1))  bytes/s payload  (+ about 13 B
+                      ENet/RPC and 28 B IP/UDP per packet, ~24 packets/s per player)
     server download ~ 1.2 KB/s per player (inputs; grows linearly)
 
 The prediction matches the measured payload within 0.1 % at every step
-(32 players: 300,160 vs 299,930 B/s). Upload grows with the square of the
+(32 players: 300,160 vs 299,814 B/s). Upload grows with the square of the
 player count; each player's own download grows linearly (9.7 KB/s at 32).
-A snapshot stays under one UDP packet up to about 80 players.
+A snapshot stays inside one UDP packet up to about 80 players.
+
+**What this means for capacity (estimates from the measurements above):**
+- **CPU is not the limit.** About 0.6 % of one core per player; 32 players
+  use a fifth of one of the VPS's two cores.
+- **Frame time is the first limit.** The slowest frame grows about 0.3 ms per
+  player (5.9 ms at 16, 11.2 ms at 32). Extrapolated, the average slowest
+  frame would reach the 16.7 ms frame budget at about 45-50 players; past
+  that, ticks start to run late. 32 leaves a safe margin.
+- **Memory is flat** (84-86 MB RSS; about 40 MiB anonymous), well under the
+  256 MB limit, whatever the player count.
+- **Bandwidth stays small:** about 2.7 Mbit/s up at 32 players, about
+  0.9 TB a month if 32 people played around the clock.
+- So one server process handles **32 players comfortably**, and a second
+  process on the other core could host another session if ever needed.
+- The game itself is the tighter limit today: one street, and released
+  clients that can show only 4 players.
 
 **Limits in the code today:**
 - 32 players: `MAX_DEDICATED_PLAYERS` and the spawner's `spawn_limit`. The
   listen server stays at 4.
 - Released clients (v0.3.0) have a spawn limit of 4 and cannot show a 5th
-  player: raising the server's count needs a new client release first.
+  player: raising the live server's count needs a new client release first.
+  The live server runs with `OLDDAYS_MAX_PLAYERS=4`.
 - Four spawn points; more players start on them shifted by 1.2-1.5 m.
-- Everyone hears about everyone (`MovementReplicator._recipients`); distance-
-  based relevance would cut the N² upload but is out of scope (one street).
-
-**Still to measure on the VPS:** deploy `0.3.0-a963da1` with
-`OLDDAYS_MAX_PLAYERS=32` and `OLDDAYS_METRICS_INTERVAL=10`, run
-`tests/bench_scale.sh "1 2 4 8 16 24 32" remote` while nobody plays, then set
-both back (4, 60) and redeploy.
+- Everyone hears about everyone (`MovementReplicator._recipients`). If the
+  world ever grows beyond one street, distance-based relevance there is the
+  lever for the N² upload and for the snapshot-building time.
 
 ## The VPS (inspected read-only, 2026-12-08)
 
