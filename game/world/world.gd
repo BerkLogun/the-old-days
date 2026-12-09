@@ -25,15 +25,18 @@ func _enter_tree() -> void:
 	add_to_group(GROUP)
 
 
-## Spawn transform for the [param index]-th player; wraps around if there are
-## more players than spawn points.
+## Spawn transform for the [param index]-th player. With more players than
+## spawn points, each further round is shifted a little so nobody starts
+## inside someone else.
 func get_spawn_transform(index: int) -> Transform3D:
 	if _spawn_points.is_empty():
 		_spawn_points = _collect_spawn_points()
 	if _spawn_points.is_empty():
 		push_error("World has no spawn points; spawning at the origin.")
 		return Transform3D.IDENTITY
-	return _spawn_points[index % _spawn_points.size()].global_transform
+	var spawn := _spawn_points[index % _spawn_points.size()].global_transform
+	var round_index := floori(float(index) / _spawn_points.size())
+	return spawn.translated(Vector3(1.5 * (round_index % 2), 0.0, 1.2 * floorf(round_index / 2.0)))
 
 
 ## This machine's own player (null before it is spawned).

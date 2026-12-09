@@ -41,9 +41,10 @@ enum State { OFFLINE, HOSTING, CONNECTING, CONNECTED }
 
 ## Players in a listen-server session (the host included).
 const MAX_PLAYERS := 4
-## Upper limit for a dedicated server's player count. The world's
-## PlayerSpawner has four spawn points and spawn_limit 4; raise both together.
-const MAX_DEDICATED_PLAYERS := 4
+## Upper limit for a dedicated server's --max-players (its default is 4).
+## The world's PlayerSpawner has the same spawn_limit; raise both together.
+## Measured up to this in tests/bench_scale.sh (docs/DEDICATED_SERVER.md).
+const MAX_DEDICATED_PLAYERS := 32
 const MAX_NAME_LENGTH := 16
 const HOST_PEER_ID := 1
 ## Seconds a client may take to connect and be accepted.

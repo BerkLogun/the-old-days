@@ -15,7 +15,7 @@ extends Node
 ## replaces a lost one).
 ##
 ## This is also where "who needs to hear about whom" is decided
-## ([method _recipients]): today everyone hears about everyone (4 players);
+## ([method _recipients]): today everyone hears about everyone;
 ## distance-based relevance would go here.
 ##
 ## Snapshot format (little-endian):

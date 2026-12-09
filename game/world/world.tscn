@@ -286,7 +286,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11, 0.1, 16)
 
 [node name="PlayerSpawner" type="MultiplayerSpawner" parent="." node_paths=PackedStringArray("world")]
 spawn_path = NodePath("../Players")
-spawn_limit = 4
+spawn_limit = 32
 script = ExtResource("3_spawner")
 world = NodePath("..")
 
