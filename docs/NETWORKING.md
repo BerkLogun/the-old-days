@@ -43,6 +43,8 @@ Setting up a game with friends: [PLAYING.md](PLAYING.md).
 | Item actions (light, sip, drop…) | host | request: `ItemHolder._request` (owner → host); result: `_play` event to all + new state | state only (events are one-shot) |
 | Dropped items | host (`DroppedItemSpawner`) | spawn with `{id, item, state, from, to, yaw}`; removal = despawn | spawned with the others (max 48) |
 | Using a world object | host (`InteractionService`) | request: `_request(path)` (any → host); the object's own replicated state changes | through that state |
+| Chat lines | host (`ChatService`): sender from the connection, name from the roster | request: `_send_message(text)` (any → host); result: `_deliver_message(id, name, text)` to each player, reliable | not sent (no history for newcomers) |
+| Chat commands | `LOCAL`: the caller; `SERVER`: host, with the permission it decides | `_request_command(line)` (any → host), `_command_reply(ok, text)` to the caller only | — |
 | Settings, HUD, menus, camera, sounds | local only | never sent | — |
 
 ## Messages in detail
@@ -128,6 +130,13 @@ allowance, +0.4 m target size), and the target's `interaction_check` passes
 → `interact(player)` on the host. The target changes its own host-owned,
 replicated state (picking up: the holder gains the item, the spawner removes
 the dropped one).
+
+**Chat.** `ChatService.submit` → host `_accept_message(sender, text)`: the
+sender must be in the roster, the text is cleaned and 1–200 characters →
+`_deliver_message` to every connected player (the listen host adds it
+locally). Server notices (`announce`, e.g. joins and leaves) and command
+answers have their own RPCs and message kinds; all three are `authority`
+RPCs. See [CHAT.md](CHAT.md).
 
 ## Adding something networked
 

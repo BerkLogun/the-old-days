@@ -160,9 +160,26 @@ static func is_lan_address(address: String) -> bool:
 	return a == 10 or (a == 172 and b >= 16 and b <= 31) or (a == 192 and b == 168)
 
 
-## Cleans a player name; returns "" if nothing usable is left.
+## Cleans a player name; returns "" if nothing usable is left. Names are
+## shown on one line (name plates, chat), so line breaks and invisible
+## characters go, as in chat messages.
 static func sanitize_player_name(text: String) -> String:
-	return text.strip_edges().left(MAX_NAME_LENGTH)
+	return ChatService.clean_text(text).left(MAX_NAME_LENGTH).strip_edges()
+
+
+## [param wanted], or with a number added if a player in [param taken]
+## already has that name (ignoring case), so nobody can pass for someone else.
+static func unique_player_name(wanted: String, taken: Array[String]) -> String:
+	var lower: Array[String] = []
+	for taken_name in taken:
+		lower.append(taken_name.to_lower())
+	var candidate := wanted
+	var number := 2
+	while candidate.to_lower() in lower:
+		var suffix := " %d" % number
+		candidate = wanted.left(MAX_NAME_LENGTH - suffix.length()).strip_edges() + suffix
+		number += 1
+	return candidate
 
 
 func is_host() -> bool:
@@ -322,6 +339,9 @@ func _request_join(requested_name: String, version: String) -> void:
 	var player_name := sanitize_player_name(requested_name)
 	if player_name.is_empty():
 		player_name = "Player %d" % (_roster.size() + 1)
+	var taken: Array[String] = []
+	taken.assign(_roster.values())
+	player_name = unique_player_name(player_name, taken)
 
 	_roster[peer_id] = player_name
 	_log("player %d joined as \"%s\" (%d/%d)" % [peer_id, player_name, _roster.size(), max_players])

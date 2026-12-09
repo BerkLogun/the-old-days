@@ -9,7 +9,7 @@ and textures: [ASSET_PIPELINE.md](ASSET_PIPELINE.md).
 
 - **Feature folders.** `game/<feature>/` holds the scenes and scripts of one
   feature side by side (`player/`, `items/`, `interaction/`, `world/`, `ui/`,
-  `network/`, `server/`, `audio/`, `core/`). An item gets its own folder under `items/`.
+  `network/`, `server/`, `audio/`, `chat/`, `core/`). An item gets its own folder under `items/`.
 - **Rules apart from looks.** Code that decides (may I light this? is that
   within reach?) never draws or plays anything; code that shows things only
   listens. `ItemHolder` decides, `HeldItemPresenter` and the item models show.
@@ -39,9 +39,12 @@ root
     │       ├── SpawnPoints
     │       ├── Players             PlayerSpawner puts players here
     │       ├── DroppedItems        DroppedItemSpawner puts dropped items here
-    │       └── InteractionService
+    │       ├── InteractionService
+    │       ├── MovementReplicator
+    │       └── Chat                ChatService: text chat and slash commands
     └── UI (CanvasLayer, full resolution)
         ├── Hud                     follows the local player
+        ├── ChatBox                 bottom-left chat, bound to World/Chat
         ├── MainMenu                only outside a session (and while connecting)
         └── PauseMenu               only while Esc menu is open
 ```
@@ -98,7 +101,9 @@ clients (so a burst of late inputs doesn't show as a stutter).
   the local `PlayerInput` owns the mouse: the first click captures it and does
   nothing else. `Main` switches the player's input off while the Esc menu is
   open (`PlayerInput.enabled`), which also frees the mouse; Resume captures it
-  again. Looking and item actions need the captured mouse; walking only needs
+  again. The chat works the same way: Enter (`open_chat`) opens it, `Main`
+  switches the player's input off until it closes (Enter sends, Esc cancels
+  without opening the Esc menu). Looking and item actions need the captured mouse; walking only needs
   the input to be on.
 - Tests drive the same paths: key presses through `Input.action_press`, looks
   through `Player.set_look`, actions through `InteractionController.perform`
@@ -173,6 +178,14 @@ There are no sounds yet; the structure is ready for them.
   the player controller or to the session code beyond that channel.
 - Sound files will go in `assets/audio/<category>/`.
 
+## Chat
+
+`World/Chat` (`ChatService`) is the chat on every machine; `ChatBox` (UI)
+only calls `submit` and draws `message_added`. Lines starting with `/` are
+commands from a `ChatCommandRegistry` that any system can add to without
+touching the chat. The server takes the sender from the connection.
+Details, and how to add a command: [CHAT.md](CHAT.md).
+
 ## Settings
 
 `Settings` (autoload, `game/core/settings.gd`) holds `mouse_sensitivity`
@@ -197,10 +210,11 @@ data in a plain state Dictionary, which fits this shape.
 
 | What | How |
 |---|---|
-| Menu, settings, dedicated-server config, Esc menu, HUD binding, controller, items, interaction, animator, sync maths, rendering, assets | `tests/test_local.tscn` (one process; modules in `tests/local/`) |
+| Menu, settings, dedicated-server config, Esc menu, HUD binding, controller, items, interaction, chat (core, box, keys), animator, sync maths, rendering, assets | `tests/test_local.tscn` (one process; modules in `tests/local/`) |
 | Joining, leaving, crashes, version check, full game | `tests/run_multiplayer_test.sh` |
 | Movement, look and animation as others see it | `tests/run_sync_test.sh` |
 | Smoking, drinking, dropping, picking up, late join | `tests/run_social_test.sh` |
+| Chat on a listen host and a dedicated server: delivery, order, names, forging, commands, leaving mid-chat | `tests/run_chat_test.sh` |
 | 4 players over the LAN address | `tests/run_lan_test.sh` |
 | Dedicated server: 4 players, full server, clean stop | `tests/run_dedicated_test.sh` |
 | Everything above | `tests/run_all.sh` |

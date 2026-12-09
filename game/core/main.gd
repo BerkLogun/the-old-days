@@ -4,10 +4,11 @@ extends Node
 ## moves between the main menu and the world in response to the menu and to
 ## the Network autoload.
 ##
-## Input ownership: menus (main menu, Esc pause menu) are UI and get the mouse;
-## while no menu is open the local player's PlayerInput has it. Main switches
-## that input off while the pause menu is open, and points the HUD at the
-## local player when the World reports one.
+## Input ownership: menus (main menu, Esc pause menu) and the chat are UI and
+## get the keyboard and mouse; while none is open the local player's
+## PlayerInput has them. Main switches that input off while the pause menu or
+## the chat (open_chat key, Enter) is open, and points the HUD at the local
+## player when the World reports one.
 ##
 ## Scene layout:
 ##   Main
@@ -37,6 +38,7 @@ const MAIN_MENU_SCENE: PackedScene = preload("res://game/ui/main_menu.tscn")
 const WORLD_SCENE: PackedScene = preload("res://game/world/world.tscn")
 const HUD_SCENE: PackedScene = preload("res://game/ui/hud.tscn")
 const PAUSE_MENU_SCENE: PackedScene = preload("res://game/ui/pause_menu.tscn")
+const CHAT_BOX_SCENE: PackedScene = preload("res://game/chat/chat_box.tscn")
 
 ## How the game looks on screen (resolution, colour depth, dither, vertex
 ## wobble). Applied on start; call apply_render_profile() after changing it.
@@ -46,6 +48,7 @@ var _menu: MainMenu
 var _world: World
 var _hud: Hud
 var _pause_menu: PauseMenu
+var _chat_box: ChatBox
 var _server: DedicatedServer
 
 @onready var _retro_screen: SubViewportContainer = %RetroScreen
@@ -116,8 +119,12 @@ func quit() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _server != null or not event.is_action_pressed("ui_cancel") \
-			or Network.state == NetworkSession.State.OFFLINE:
+	if _server != null or Network.state == NetworkSession.State.OFFLINE:
+		return
+	if event.is_action_pressed(&"open_chat"):
+		_open_chat()
+		return
+	if not event.is_action_pressed(&"ui_cancel"):
 		return
 	get_viewport().set_input_as_handled()
 	if _menu != null:
@@ -132,6 +139,9 @@ func _unhandled_input(event: InputEvent) -> void:
 func open_pause_menu() -> void:
 	if _pause_menu != null or _world == null:
 		return
+	# The menu needs the keyboard, which the chat's field would keep.
+	if _chat_box != null and _chat_box.is_open():
+		_chat_box.close()
 	_pause_menu = PAUSE_MENU_SCENE.instantiate() as PauseMenu
 	_pause_menu.resume_requested.connect(close_pause_menu)
 	_pause_menu.leave_requested.connect(leave_session)
@@ -144,11 +154,28 @@ func open_pause_menu() -> void:
 ## Closes the Esc menu and gives the mouse back to the player.
 func close_pause_menu() -> void:
 	if _free_pause_menu():
-		_set_player_input(true)
+		_set_player_input(not is_chat_open())
 
 
 func is_pause_menu_open() -> bool:
 	return _pause_menu != null
+
+
+## The chat on screen (null on a dedicated server or without a world).
+func get_chat_box() -> ChatBox:
+	return _chat_box
+
+
+func is_chat_open() -> bool:
+	return _chat_box != null and _chat_box.is_open()
+
+
+## Opens the chat field over the world (in play only: not behind a menu).
+func _open_chat() -> void:
+	if _chat_box == null or _menu != null or _pause_menu != null or _chat_box.is_open():
+		return
+	get_viewport().set_input_as_handled()
+	_chat_box.open()
 
 
 ## Leaves (or, as host, closes) the session and returns to the menu.
@@ -221,11 +248,17 @@ func _load_world() -> void:
 		_hud = HUD_SCENE.instantiate() as Hud
 		_ui.add_child(_hud)
 		_ui.move_child(_hud, 0)
+		_chat_box = CHAT_BOX_SCENE.instantiate() as ChatBox
+		_chat_box.opened.connect(_set_player_input.bind(false))
+		_chat_box.closed.connect(_on_chat_closed)
+		_ui.add_child(_chat_box)
+		_ui.move_child(_chat_box, 1)
 	_world = WORLD_SCENE.instantiate() as World
 	# Before adding it: the host's own player appears while the world enters the tree.
 	_world.local_player_changed.connect(_on_local_player_changed)
 	_game_viewport.add_child(_world)
 	if _server == null:
+		_chat_box.bind_chat(_world.get_chat())
 		_retro_screen.visible = true
 		_game_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 
@@ -261,6 +294,10 @@ func _unload_world() -> void:
 		_ui.remove_child(_hud)
 		_hud.queue_free()
 		_hud = null
+	if _chat_box != null:
+		_ui.remove_child(_chat_box)
+		_chat_box.queue_free()
+		_chat_box = null
 	_retro_screen.visible = false
 	_game_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 
@@ -283,8 +320,13 @@ func _set_player_input(enabled: bool) -> void:
 func _on_local_player_changed(player: Player) -> void:
 	if _hud != null:
 		_hud.bind_player(player)
-	if player != null and _pause_menu != null:
+	if player != null and (_pause_menu != null or is_chat_open()):
 		player.get_input().enabled = false
+
+
+func _on_chat_closed() -> void:
+	if _pause_menu == null:
+		_set_player_input(true)
 
 
 func _hide_menu() -> void:

@@ -237,6 +237,7 @@ does, e.g. "Pick up the beer"), `interaction_check(player)` ("" or why not) and
 | `game/items/<item>/` | One folder per item: definition (`.tres` + script), model scene + script; cigarette (and breathed-out smoke), beer, lighter |
 | `game/interaction/` | `Interactable` (area on a world object), `InteractionService` (in the World: host-side checks), `Interactor` (local: aiming, prompt, `E`); `InteractionController` (local item keys and their hints) |
 | `game/world/` | The level (`world.tscn`); `ApartmentBlock` and `KitRow` (buildings and rows of street pieces from kit modules, merged by `KitAssembly`); `GreyboxBlock` |
+| `game/chat/` | Text chat and slash commands: `ChatService` (in the World: dispatcher, server checks, RPCs), `ChatCommandRegistry` + `ChatCommand` (add a command without touching the chat), `ChatMessage`, `ChatBox` (UI); see docs/CHAT.md |
 | `game/ui/` | Host / Join menu and Esc menu (UI only, emit signals), in-game HUD (follows the local player), shared `menu_theme.tres` |
 | `game/audio/` | Audio bus layout (`Master` ← World, Voice, Music, Ambience, UI) and `AudioBuses` names; no sounds yet |
 | `shaders/` | `retro_world` (level surfaces), `retro_model` (UV-mapped models), `retro.gdshaderinc` (shared: vertex snap), `retro_screen` (dither / colour depth) |
