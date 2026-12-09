@@ -3,3 +3,6 @@
 *.blend binary
 *.glb binary
 *.blend1 binary
+*.dll binary
+*.dylib binary
+*.so binary
