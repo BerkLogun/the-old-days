@@ -33,6 +33,11 @@ var active := false
 ## The microphone could not be opened, or delivers nothing.
 var open_failed := false
 var no_input := false
+## No audio device on this machine at all (see
+## VoiceInputSource.has_audio_device): nothing is opened or retried.
+var no_device := false
+## How long to wait before the next reopen of a silent microphone (grows).
+var _reopen_delay_ms := VoiceConfig.REOPEN_EVERY_MS
 ## Linear peak (0..1) of the latest conditioned chunk; 0 while closed.
 var level := 0.0
 ## Linear peak the open-mic gate opens at.
@@ -106,6 +111,7 @@ func set_active(on: bool) -> void:
 		level = 0.0
 		open_failed = false
 		no_input = false
+		no_device = false
 		_preroll.clear()
 		return
 	active = true
@@ -185,14 +191,19 @@ func get_stats() -> Dictionary:
 # --- Microphone ---------------------------------------------------------------
 
 func _open() -> void:
+	var now := Time.get_ticks_msec()
+	_last_open_ms = now
+	_last_input_ms = now
+	no_device = not _source.has_audio_device()
+	if no_device:
+		open_failed = true
+		VoiceLog.note("no_device", "no audio device (driver %s): the microphone stays off" % AudioServer.get_driver_name())
+		return
 	_source.set_device(_device)
 	var error := _source.set_active(true)
 	open_failed = error != OK
 	if open_failed:
 		VoiceLog.note("open", "could not open the microphone \"%s\" (%s)" % [_device, error_string(error)])
-	var now := Time.get_ticks_msec()
-	_last_open_ms = now
-	_last_input_ms = now
 	no_input = false
 	if int(_source.get_mix_rate()) != _conditioner_rate:
 		_make_conditioner()
@@ -201,19 +212,26 @@ func _open() -> void:
 
 
 ## Notices a microphone that delivers nothing (missing, unplugged, or no
-## permission) and keeps trying it again, cheaply, every few seconds.
+## permission) and keeps trying it again, cheaply: after REOPEN_EVERY_MS,
+## then twice as long after each failed try, up to REOPEN_MAX_MS (opening a
+## device can take a moment on some systems, so a missing one must not cost
+## a hitch every few seconds). Without any audio device it never retries.
 func _check_input(available: int) -> void:
+	if no_device:
+		return
 	var now := Time.get_ticks_msec()
 	if available > 0:
 		_last_input_ms = now
 		no_input = false
+		_reopen_delay_ms = VoiceConfig.REOPEN_EVERY_MS
 		return
 	if now - _last_input_ms < VoiceConfig.NO_INPUT_TIMEOUT_MS:
 		return
 	if not no_input:
 		no_input = true
 		VoiceLog.note("no_input", "no input from the microphone \"%s\" for %d ms" % [_device, VoiceConfig.NO_INPUT_TIMEOUT_MS])
-	if now - _last_open_ms >= VoiceConfig.REOPEN_EVERY_MS:
+	if now - _last_open_ms >= _reopen_delay_ms:
+		_reopen_delay_ms = mini(_reopen_delay_ms * 2, VoiceConfig.REOPEN_MAX_MS)
 		_source.set_active(false)
 		_open()
 		no_input = true  # until a frame actually arrives

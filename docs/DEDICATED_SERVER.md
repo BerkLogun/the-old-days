@@ -40,6 +40,7 @@ Command line (after `--`) or environment variable; the command line wins.
 | `--metrics-interval` | `OLDDAYS_METRICS_INTERVAL` | 60 | seconds between summary lines, 0 = off |
 | `--idle-fps` | `OLDDAYS_IDLE_FPS` | 10 | frame and physics rate while nobody is connected |
 | `--stop-file` | `OLDDAYS_STOP_FILE` | none | path; when it appears the server shuts down cleanly |
+| `--voice-range` | `OLDDAYS_VOICE_RANGE` | 20 | voice hearing distance in metres (3-100); the server forwards voice only this far + 2 m, and tells clients (docs/VOICE.md) |
 
 A bad value stops the server at once with exit code 2 and a message; failing
 to open the port exits with code 1.
@@ -59,6 +60,10 @@ to open the port exits with code 1.
   shape, items and position (reach checks and drops need them); its body,
   skeleton animation, name plate and held-item models are removed
   (`Player._strip_presentation`).
+- **No audio.** Voice chat is routed (`World/Voice`) as opaque bytes: no
+  microphone, no playback, no codec. The server build leaves the TwoVoIP
+  extension out (`exclude_filter` of the preset), and the headless build
+  uses Godot's dummy audio driver.
 - **Frame pacing.** Nothing is drawn, so frames only run the network and
   gameplay: with players, capped at the physics rate (60); with nobody
   connected, frames and physics drop to `idle-fps` (10). Connections are
@@ -91,6 +96,7 @@ The metrics line (one per `--metrics-interval`, 4 players walking and smoking, t
 | `nodes`, `objects`, `resources`, `orphans` | Godot's object counts; they come back to their idle values when everyone has left, and grow without end if something leaks |
 | `up_Bps`, `down_Bps`, `up_pps`, `down_pps` | ENet's count (payload and ENet headers, not UDP/IP headers) |
 | `*_payload_Bps`, `snapshots_ps`, `batches_ps` | the movement messages alone (see NETWORKING.md) |
+| `voice_in_pps`, `voice_in_Bps`, `voice_out_pps`, `voice_out_Bps`, `voice_refused` | voice packets and payload from speakers / to listeners, and packets refused since the last line (rate limit, unknown sender, malformed); see docs/VOICE.md |
 
 ## Same build everywhere
 

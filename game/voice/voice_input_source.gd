@@ -13,6 +13,13 @@ extends RefCounted
 const DEFAULT_DEVICE := "Default"
 
 
+## False when the game runs without an audio device at all (Godot's Dummy
+## driver: headless runs, or no sound card): there is no microphone to open,
+## now or later.
+func has_audio_device() -> bool:
+	return AudioServer.get_driver_name() != "Dummy"
+
+
 ## Opens ([param active] true) or closes the device. Returns an error if it
 ## could not be opened.
 func set_active(active: bool) -> Error:

@@ -26,6 +26,7 @@ signal speaking_changed(peer_id: int, speaking: bool)
 const MAX_PEER_VOLUME := 2.0
 const NO_INPUT_TEXT := "No microphone input. Check the input device and microphone permission."
 const OPEN_FAILED_TEXT := "The microphone could not be opened."
+const NO_DEVICE_TEXT := "No audio device: the microphone is off."
 
 var _service: VoiceService
 var _world: World
@@ -94,6 +95,8 @@ func is_available() -> bool:
 func get_unavailable_reason() -> String:
 	if not _codec_error.is_empty():
 		return _codec_error
+	if _capture.no_device:
+		return NO_DEVICE_TEXT
 	if _capture.open_failed:
 		return OPEN_FAILED_TEXT
 	if _capture.no_input:

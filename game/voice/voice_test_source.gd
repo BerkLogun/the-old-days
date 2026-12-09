@@ -23,6 +23,11 @@ var active := false
 var device := DEFAULT_DEVICE
 var mix_rate := 44100.0
 
+## Times the device was asked to open (tests check retries).
+var open_count := 0
+## False: behaves like a machine without any audio device.
+var has_device := true
+
 var _start_usec := 0
 var _taken := 0
 var _extra := 0
@@ -44,6 +49,8 @@ func _init(p_mix_rate := 44100.0) -> void:
 
 
 func set_active(p_active: bool) -> Error:
+	if p_active:
+		open_count += 1
 	if p_active and fails_to_open:
 		return ERR_CANT_OPEN
 	if p_active and not active:
@@ -87,3 +94,7 @@ func take_frames(count: int) -> PackedVector2Array:
 ## unread at once.
 func add_backlog(seconds: float) -> void:
 	_extra += int(seconds * mix_rate)
+
+
+func has_audio_device() -> bool:
+	return has_device

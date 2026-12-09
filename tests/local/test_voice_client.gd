@@ -327,6 +327,22 @@ func _test_failures() -> void:
 	await seconds(0.1)
 	check(_voice.is_available(), "and recovers when it opens again")
 
+	_source.has_device = false
+	var opens_before := _source.open_count
+	Settings.voice_enabled = false
+	Settings.voice_enabled = true
+	await _client_frame()
+	check(_voice.get_unavailable_reason() == VoiceClient.NO_DEVICE_TEXT and not _source.active,
+			"no audio device at all (headless): reported, nothing opened")
+	await seconds(VoiceConfig.NO_INPUT_TIMEOUT_MS / 1000.0 + 0.3)
+	check(not _source.active and _source.open_count == opens_before,
+			"and never retried")
+	_source.has_device = true
+	Settings.voice_enabled = false
+	Settings.voice_enabled = true
+	await seconds(0.1)
+	check(_voice.is_available(), "a device again: available")
+
 	Settings.voice_input_device = "Unplugged Microphone 3000"
 	await _client_frame()
 	check(_source.device == VoiceInputSource.DEFAULT_DEVICE and _voice.is_available(),

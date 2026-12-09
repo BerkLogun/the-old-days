@@ -47,8 +47,10 @@ const MAX_BACKLOG_MS := 200
 ## The microphone counts as giving nothing after this long without a frame
 ## (no device, permission denied, unplugged).
 const NO_INPUT_TIMEOUT_MS := 3000
-## While it gives nothing, it is reopened this often.
+## While it gives nothing, it is reopened after this long, then twice as
+## long after each failed try, up to REOPEN_MAX_MS.
 const REOPEN_EVERY_MS := 5000
+const REOPEN_MAX_MS := 60000
 
 # --- Distance ------------------------------------------------------------------
 
