@@ -1,7 +1,8 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene load_steps=4 format=3]
 
 [ext_resource type="Script" path="res://game/ui/pause_menu.gd" id="1_pause"]
 [ext_resource type="Theme" path="res://game/ui/menu_theme.tres" id="2_theme"]
+[ext_resource type="PackedScene" path="res://game/ui/voice_settings.tscn" id="3_voice"]
 
 [node name="PauseMenu" type="Control"]
 layout_mode = 3
@@ -35,6 +36,7 @@ custom_minimum_size = Vector2(380, 0)
 layout_mode = 2
 
 [node name="Rows" type="VBoxContainer" parent="Center/Panel"]
+unique_name_in_owner = true
 layout_mode = 2
 theme_override_constants/separation = 10
 
@@ -104,6 +106,11 @@ custom_minimum_size = Vector2(56, 0)
 layout_mode = 2
 horizontal_alignment = 2
 
+[node name="VoiceButton" type="Button" parent="Center/Panel/Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Voice chat..."
+
 [node name="Spacer2" type="Control" parent="Center/Panel/Rows"]
 custom_minimum_size = Vector2(0, 4)
 layout_mode = 2
@@ -122,3 +129,8 @@ text = "Leave"
 unique_name_in_owner = true
 layout_mode = 2
 text = "Quit game"
+
+[node name="VoicePage" parent="Center/Panel" instance=ExtResource("3_voice")]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2

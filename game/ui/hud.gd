@@ -6,20 +6,42 @@ extends Control
 ##
 ## The HUD follows the local player (Main calls [method bind_player] when the
 ## World reports it) and only listens: gameplay code never calls the HUD.
+##
+## Top right: the local microphone state for voice chat ([method bind_voice]),
+## quiet while idle and highlighted while this player is being heard.
 
 const GROUP := "hud"
 const MESSAGE_TIME := 2.0
 const NOT_LOOKING_HINT := "Click to look around"
+const VOICE_OFF_TEXT := "VOICE OFF"
+const MIC_MUTED_TEXT := "MIC MUTED"
+const OPEN_MIC_TEXT := "OPEN MIC"
+const TALKING_TEXT := "TALKING"
+const PUSH_TO_TALK_TEXT := "PUSH %s TO TALK"
+## Longer unavailable reasons are cut: the corner is not the place to explain
+## (the Voice page of the pause menu shows the whole text).
+const MAX_REASON_LENGTH := 48
+
+## Mic state while idle (the same look as the session line).
+@export var idle_voice_text: LabelSettings
+## Mic state while transmitting: warm and a little larger.
+@export var talking_voice_text: LabelSettings
+## Mic state while the microphone is muted.
+@export var muted_voice_text: LabelSettings
 
 @onready var _crosshair: Control = $Crosshair
 @onready var _hint: Label = $Hint
 @onready var _prompt: Label = $Prompt
 @onready var _message: Label = $Message
 @onready var _session_info: Label = $SessionInfo
+@onready var _voice_state: Control = $VoiceState
+@onready var _talk_dot: Control = $VoiceState/TalkDot
+@onready var _mic_state: Label = $VoiceState/MicState
 
 var _message_timer: SceneTreeTimer
 var _player: Player
 var _item_hint := ""
+var _voice: VoiceClient
 
 
 func _enter_tree() -> void:
@@ -30,6 +52,9 @@ func _ready() -> void:
 	visible = false
 	_message.text = ""
 	_prompt.text = ""
+	# The key, the mode or voice on/off may change in the pause menu.
+	Settings.changed.connect(_show_voice_state)
+	_show_voice_state()
 
 
 ## Starts following [param player]'s controls (null: hide the HUD).
@@ -132,7 +157,58 @@ func _clear_message(timer: SceneTreeTimer) -> void:
 		_message.text = ""
 
 
-## STUB (docs/VOICE.md): shows the local microphone state of [param voice]
-## (null: no voice chat, e.g. no world). Filled in by the voice chat UI work.
-func bind_voice(_voice: VoiceClient) -> void:
-	pass
+## Shows the local microphone state of [param voice] (null: no voice chat,
+## e.g. no world: the indicator is hidden).
+func bind_voice(voice: VoiceClient) -> void:
+	if _voice != null and is_instance_valid(_voice) and _voice.state_changed.is_connected(_show_voice_state):
+		_voice.state_changed.disconnect(_show_voice_state)
+	_voice = voice
+	if voice != null:
+		voice.state_changed.connect(_show_voice_state)
+	_show_voice_state()
+
+
+## The mic state text ("" while hidden).
+func get_voice_state_text() -> String:
+	return _mic_state.text if _voice_state.visible else ""
+
+
+## True while the indicator shows that this player is being heard.
+func is_showing_talking() -> bool:
+	return _voice_state.visible and _talk_dot.visible
+
+
+## Recomputes the indicator; only touches the labels when something changed
+## (it runs on state and settings changes, never per frame).
+func _show_voice_state() -> void:
+	if not is_node_ready():
+		return
+	var voice := _voice if _voice != null and is_instance_valid(_voice) else null
+	var text := ""
+	var style := idle_voice_text
+	var talking := false
+	if voice == null:
+		pass
+	elif not Settings.voice_enabled:
+		text = VOICE_OFF_TEXT
+	elif not voice.is_available():
+		text = voice.get_unavailable_reason()
+		if text.length() > MAX_REASON_LENGTH:
+			text = text.left(MAX_REASON_LENGTH - 1).strip_edges() + "…"
+	elif voice.is_mic_muted():
+		text = MIC_MUTED_TEXT
+		style = muted_voice_text
+	elif voice.is_transmitting():
+		text = TALKING_TEXT
+		style = talking_voice_text
+		talking = true
+	elif Settings.voice_mode == Settings.VoiceMode.PUSH_TO_TALK:
+		text = PUSH_TO_TALK_TEXT % PlayerInput.key_label(Settings.PUSH_TO_TALK_ACTION).to_upper()
+	else:
+		text = OPEN_MIC_TEXT
+	_voice_state.visible = voice != null
+	if _mic_state.text != text:
+		_mic_state.text = text
+	if _mic_state.label_settings != style:
+		_mic_state.label_settings = style
+	_talk_dot.visible = talking
