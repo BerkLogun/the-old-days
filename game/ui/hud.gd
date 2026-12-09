@@ -130,3 +130,9 @@ func _clear_message(timer: SceneTreeTimer) -> void:
 	# Only the latest message's timer clears it.
 	if timer == _message_timer:
 		_message.text = ""
+
+
+## STUB (docs/VOICE.md): shows the local microphone state of [param voice]
+## (null: no voice chat, e.g. no world). Filled in by the voice chat UI work.
+func bind_voice(_voice: VoiceClient) -> void:
+	pass

@@ -68,6 +68,12 @@ func get_chat() -> ChatService:
 	return $Chat as ChatService
 
 
+## Proximity voice chat routing (see VoiceService).
+func get_voice() -> VoiceService:
+	# Not an @onready var: players are spawned before this node's _ready.
+	return $Voice as VoiceService
+
+
 ## Host only. Drops [param item_id] (in [param state]) from [param hand_position];
 ## it lands on whatever is below (ignoring players) and is shown to everyone.
 func drop_item(item_id: StringName, state: Dictionary, hand_position: Vector3, yaw: float) -> void:

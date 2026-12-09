@@ -42,6 +42,12 @@ func set_leave_text(text: String) -> void:
 	%LeaveButton.text = text
 
 
+## STUB (docs/VOICE.md): the session's voice chat for the Voice page (null
+## when there is none). Filled in by the voice chat UI work.
+func set_voice(_voice: VoiceClient) -> void:
+	pass
+
+
 func _on_sensitivity_changed(value: float) -> void:
 	Settings.mouse_sensitivity = value
 	_show_values()
