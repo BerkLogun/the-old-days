@@ -5,9 +5,9 @@ friends can meet on an always-on server (the Oracle Cloud VPS) instead of one
 of them hosting. The listen server (a player hosts from the menu) still works
 and uses the same gameplay code.
 
-Status (Phase 6 of the dedicated-server work): the server runs on the VPS in
-Docker, deployed through Coolify, at `92.5.57.199`, UDP port 7777 (see
-"Deployment"). Movement is server-authoritative with client prediction
+Status: complete (Phases 1-9; summary and test results in SERVER_REPORT.md).
+The server runs on the VPS in Docker, deployed through Coolify, at
+`92.5.57.199`, UDP port 7777 (see "Deployment"). Movement is server-authoritative with client prediction
 (NETWORKING.md).
 
 ## Running it

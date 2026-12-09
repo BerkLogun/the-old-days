@@ -5,12 +5,11 @@ will be dealt with, or why it is accepted.
 
 ## Open
 
-- **Movement traffic grows with the square of the player count.** Each
-  player's movement synchronizer sends every update once per other peer, through
-  the server's relay: with 4 players on a dedicated server that is ~240 packets
-  a second out and ~300 in (18.6 / 21.9 KB/s). Fine for 4; replaced in the
-  dedicated-server work's Phase 3/4 by server-authoritative movement and one
-  combined snapshot per player per tick.
+- **Server upload grows with the square of the player count.** Every player
+  gets every other moving player in each snapshot (14 bytes each, 20 a
+  second): 7.4 KB/s at 4 players, 311 KB/s at 32 (measured on the VPS, Phase
+  8). Fine for one street; a bigger world would send only nearby players
+  (`MovementReplicator._recipients`).
 - **A release-build server logs "Attempt to disconnect a nonexistent
   connection" when it stops** (one line per node the multiplayer API had
   cached, `Signal: 'tree_exited', callable: ''`). Godot 4.7.2's release
