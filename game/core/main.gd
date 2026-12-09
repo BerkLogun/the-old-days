@@ -49,6 +49,9 @@ var _world: World
 var _hud: Hud
 var _pause_menu: PauseMenu
 var _chat_box: ChatBox
+## Microphone and other players' voices (null without a world, and always on
+## a dedicated server, which never records or plays sound).
+var _voice: VoiceClient
 var _server: DedicatedServer
 
 @onready var _retro_screen: SubViewportContainer = %RetroScreen
@@ -148,6 +151,7 @@ func open_pause_menu() -> void:
 	_pause_menu.quit_requested.connect(quit)
 	_ui.add_child(_pause_menu)
 	_pause_menu.set_leave_text("Close session" if Network.is_host() else "Leave")
+	_pause_menu.set_voice(_voice)
 	_set_player_input(false)
 
 
@@ -259,6 +263,7 @@ func _load_world() -> void:
 	_game_viewport.add_child(_world)
 	if _server == null:
 		_chat_box.bind_chat(_world.get_chat())
+		_start_voice()
 		_retro_screen.visible = true
 		_game_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 
@@ -285,8 +290,24 @@ func _start_dedicated_server(options: Dictionary) -> void:
 	_load_world()
 
 
+## Clients and the listen host: voice chat for this world. A child of the
+## World, so it goes when the world does.
+func _start_voice() -> void:
+	_voice = VoiceClient.new()
+	_voice.name = "VoiceClient"
+	_world.add_child(_voice)
+	_voice.setup(_world.get_voice())
+	_hud.bind_voice(_voice)
+
+
+## Voice chat of the loaded world (null if none). For tests and diagnostics.
+func get_voice_client() -> VoiceClient:
+	return _voice
+
+
 func _unload_world() -> void:
 	_free_pause_menu()
+	_voice = null
 	if _world != null:
 		_world.queue_free()
 		_world = null
