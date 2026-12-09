@@ -4,11 +4,14 @@
 # collected. Looks for leaks (memory, objects, nodes that don't come back
 # down) and errors.
 #
-#   tests/soak_server.sh [minutes] [docker]
+#   tests/soak_server.sh [minutes] [docker|remote]
 #
 # minutes: how long (default 10). "docker": run the Linux ARM64 export
 # (build/server/olddays-server.arm64, see tools/export_server.sh) in a
 # container, as on the VPS; otherwise this Mac's Godot with --server.
+# "remote": the deployed server (SERVER, SSH and CONTAINER_FILTER as in
+# tests/run_resilience_test.sh), over the internet; it must be empty, and its
+# log is read over SSH (metrics every 60 s there).
 # Bots are this Mac's Godot running tests/social_probe.tscn.
 #
 # Writes $LOGS/metrics.csv and prints a summary; exits non-zero if memory or
@@ -21,6 +24,8 @@ MODE=${2:-native}
 GODOT="${GODOT:-/Applications/Godot.app/Contents/MacOS/Godot}"
 PROJECT="$(cd "$(dirname "$0")/.." && pwd)"
 PORT=7911
+JOIN=127.0.0.1
+INTERVAL=30   # seconds between metrics lines
 SLOTS=4
 LOGS="$(mktemp -d)"
 CONTAINER=olddays-soak-$$
@@ -35,7 +40,14 @@ cleanup() {
 }
 trap cleanup EXIT
 
-if [ "$MODE" = docker ]; then
+if [ "$MODE" = remote ]; then
+	SERVER="${SERVER:-92.5.57.199:7777}"
+	JOIN=${SERVER%:*}; PORT=${SERVER##*:}; INTERVAL=60
+	SSH="${SSH:-ssh -i $HOME/.ssh/oracle_ebakim.key -o IdentitiesOnly=yes ubuntu@$JOIN}"
+	FILTER="${CONTAINER_FILTER:-name=5zlrk2x6nggop2zgn3jhx2kk}"
+	SINCE=$($SSH date -u +%Y-%m-%dT%H:%M:%SZ)
+	server_log() { $SSH "sudo -n docker logs --since $SINCE \$(sudo -n docker ps --filter $FILTER --format '{{.Names}}' | head -1) 2>&1"; }
+elif [ "$MODE" = docker ]; then
 	docker run -d --name "$CONTAINER" -p $PORT:$PORT/udp -v "$PROJECT/build/server:/srv:ro" node:24-bookworm \
 		/srv/olddays-server.arm64 --headless -- --port=$PORT --metrics-interval=30 >/dev/null || exit 1
 	server_log() { docker logs "$CONTAINER" 2>&1; }
@@ -44,7 +56,7 @@ else
 	SERVER_PID=$!
 	server_log() { cat "$LOGS/server.log"; }
 fi
-sleep 65   # two metrics lines of the empty server: the baseline
+sleep $((INTERVAL * 2 + 5))   # two metrics lines of the empty server: the baseline
 
 # Each slot: a bot plays for 30-150 s, then quits (or, one time in five, is
 # killed like a crash), waits 0-10 s, and a new one takes its place.
@@ -54,7 +66,7 @@ slot() { # slot number
 		n=$((n + 1))
 		life=$((30 + RANDOM % 120))
 		"$GODOT" --headless --path "$PROJECT" res://tests/social_probe.tscn -- --name="Bot$1-$n" \
-			--join=127.0.0.1 --port=$PORT --probe-wander --probe-smoke-loop --quit-after-seconds=$life \
+			--join=$JOIN --port=$PORT --probe-wander --probe-smoke-loop --quit-after-seconds=$life \
 			>>"$LOGS/bot$1.log" 2>&1 &
 		pid=$!
 		if [ $((RANDOM % 5)) -eq 0 ]; then
@@ -72,15 +84,16 @@ for pid in "${BOT_PIDS[@]}"; do
 	pkill -9 -P "$pid" 2>/dev/null  # the bot (or its sleep)
 	kill -9 "$pid" 2>/dev/null
 done
-sleep 45   # everyone gone, two idle metrics lines
+sleep $((INTERVAL + 15))   # crashed bots time out (~10 s), then an idle line
+[ "$MODE" = remote ] && sleep $INTERVAL   # one more: the first may still count the leavers
 server_log >"$LOGS/server_full.log"
 
 echo "minute,players,fps,worst_avg_ms,worst_max_ms,cpu,rss_mb,nodes,objects,resources,orphans,up_Bps,down_Bps" >"$LOGS/metrics.csv"
-grep '^\[Server\] players=' "$LOGS/server_full.log" | awk '{
+grep '^\[Server\] players=' "$LOGS/server_full.log" | awk -v interval=$INTERVAL '{
 	n++; line = "";
 	for (i = 2; i <= NF; i++) { split($i, kv, "="); v[kv[1]] = kv[2] }
 	split(v["worst_ms"], b, "/");
-	printf "%.1f,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s\n", n * 0.5, v["players"], v["fps"], b[1], b[2], v["cpu"],
+	printf "%.1f,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s\n", n * interval / 60, v["players"], v["fps"], b[1], b[2], v["cpu"],
 		v["rss_mb"], v["nodes"], v["objects"], v["resources"], v["orphans"], v["up_Bps"], v["down_Bps"] }' >>"$LOGS/metrics.csv"
 
 joins=$(grep -c 'joined as' "$LOGS/server_full.log")

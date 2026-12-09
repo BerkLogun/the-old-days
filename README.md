@@ -140,6 +140,12 @@ tests/run_dedicated_test.sh
 # leaks (nodes, objects, memory) and errors; "docker" runs the Linux ARM64 export in a container
 tests/soak_server.sh 60 docker
 
+# Against the deployed server, over the internet: movement sync (also with IMPAIR=...),
+# outages / crashes / restarts (disconnects everyone; needs SSH to the VPS), a long churn run
+SERVER=92.5.57.199:7777 tests/run_sync_test.sh
+tests/run_resilience_test.sh
+tests/soak_server.sh 30 remote
+
 # The server's container image as the VPS runs it: players join, docker stop closes cleanly
 tools/build_server_image.sh && tests/run_container_test.sh
 

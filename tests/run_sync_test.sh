@@ -15,6 +15,10 @@
 #   sends Alice's and Cem's traffic through tests/udp_impair.py with those
 #   settings (see there), to check the same things over a bad connection.
 # EXTRA_ARGS="--physics-hz=30" passes options to all three games (benchmarks).
+# SERVER=92.5.57.199:7777 tests against that (dedicated) server instead of a
+#   local host: Alice and Bob walk, Cem watches, all three join it (with
+#   IMPAIR through the proxy). Each client also reports its round-trip time
+#   and snapshot loss ([Probe link]). The server must have 3 free slots.
 set -u
 . "$(dirname "$0")/log_errors.sh"
 
@@ -37,18 +41,29 @@ cleanup() { kill -9 "${PIDS[@]}" 2>/dev/null; [ -n "$PROXY_PID" ] && kill -9 "$P
 trap cleanup EXIT
 
 echo "Logs: $LOGS"
-start Host --host --probe-walk
+JOIN_HOST=127.0.0.1
 JOIN_PORT=$PORT
+TARGET_HOST=127.0.0.1
+if [ -n "${SERVER:-}" ]; then
+	TARGET_HOST=${SERVER%:*}; PORT=${SERVER##*:}
+	JOIN_HOST=$TARGET_HOST; JOIN_PORT=$PORT
+	echo "Server: $SERVER (remote, no local host)"
+else
+	start Host --host --probe-walk
+fi
 if [ -n "${IMPAIR:-}" ]; then
-	JOIN_PORT=$((PORT + 1))
+	JOIN_HOST=127.0.0.1
+	JOIN_PORT=7794
 	# shellcheck disable=SC2086
-	python3 "$PROJECT/tests/udp_impair.py" --listen=$JOIN_PORT --target=$PORT $IMPAIR >"$LOGS/impair.log" 2>&1 &
+	python3 "$PROJECT/tests/udp_impair.py" --listen=$JOIN_PORT --target-host=$TARGET_HOST --target=$PORT $IMPAIR \
+		>"$LOGS/impair.log" 2>&1 &
 	PROXY_PID=$!
 	echo "Clients connect through udp_impair.py $IMPAIR"
 fi
-sleep 2
-start Alice --join=127.0.0.1 --probe-walk --port=$JOIN_PORT
-start Cem --join=127.0.0.1 --port=$JOIN_PORT
+[ -n "${SERVER:-}" ] || sleep 2
+start Alice --join=$JOIN_HOST --probe-walk --port=$JOIN_PORT
+[ -n "${SERVER:-}" ] && start Bob --join=$JOIN_HOST --probe-walk --port=$JOIN_PORT
+start Cem --join=$JOIN_HOST --port=$JOIN_PORT
 for pid in "${PIDS[@]}"; do wait "$pid"; done
 if [ -n "$PROXY_PID" ]; then
 	kill -TERM "$PROXY_PID"; wait "$PROXY_PID" 2>/dev/null; PROXY_PID=""
@@ -62,8 +77,10 @@ self_line() { grep '^\[Probe self\]' "$LOGS/$1.log"; }
 id_of() { self_line "$1" | sed -E 's/.*id=([0-9]+).*/\1/'; }
 final_of() { self_line "$1" | sed -E 's/.*final=([^ ]+).*/\1/'; }
 
-HOST_ID=$(id_of Host); ALICE_ID=$(id_of Alice)
-[ -n "$HOST_ID" ] && [ -n "$ALICE_ID" ] && [ -n "$(id_of Cem)" ] || { echo "Probes did not report; see $LOGS"; exit 1; }
+# The other walker: the local host, or Bob on a remote server.
+OTHER=Host; [ -n "${SERVER:-}" ] && OTHER=Bob
+OTHER_ID=$(id_of $OTHER); ALICE_ID=$(id_of Alice)
+[ -n "$OTHER_ID" ] && [ -n "$ALICE_ID" ] && [ -n "$(id_of Cem)" ] || { echo "Probes did not report; see $LOGS"; exit 1; }
 
 check_pair() { # observer, walker-name, walker-id
 	local line field
@@ -95,10 +112,17 @@ check_pair() { # observer, walker-name, walker-id
 }
 
 inputs_field() { grep -h '^\[Probe inputs\]' "$LOGS/$1.log" | sed -E "s/.* $2=([0-9]+).*/\1/"; }
+if [ -n "${SERVER:-}" ]; then
+	echo "Links to the server (round trip min/median/max, ENet's loss estimate, snapshots that arrived)"
+	for name in Alice Bob Cem; do echo "  $name: $(grep -h '^\[Probe link\]' "$LOGS/$name.log" | sed 's/^\[Probe link\] //')"; done
+	echo "  (input delivery is counted on the server; not checked remotely)"
+fi
+if [ -z "${SERVER:-}" ]; then
 SENT=$(( $(inputs_field Alice sent) + $(inputs_field Cem sent) ))
 RECEIVED=$(inputs_field Host received)
 echo "Input batches: $SENT sent by the clients, $RECEIVED received by the host"
-if [ -z "${IMPAIR:-}" ]; then
+fi
+if [ -z "${IMPAIR:-}" ] && [ -z "${SERVER:-}" ]; then
 	# Nothing is lost on this machine's loopback: a gap means something drops
 	# packets (it once was a wrong ENet channel count).
 	awk -v s="$SENT" -v r="$RECEIVED" 'BEGIN { exit !(r >= s * 0.98) }' && ok "all arrived" \
@@ -107,13 +131,13 @@ fi
 echo "Alice's own movement (predicted, corrected by the server)"
 echo "  $(grep -h '^\[Probe prediction\]' "$LOGS/Alice.log")"
 
-check_pair Host Alice "$ALICE_ID"
-check_pair Alice Host "$HOST_ID"
-check_pair Cem Host "$HOST_ID"
+check_pair $OTHER Alice "$ALICE_ID"
+check_pair Alice $OTHER "$OTHER_ID"
+check_pair Cem $OTHER "$OTHER_ID"
 check_pair Cem Alice "$ALICE_ID"
 
 echo "Errors"
-for name in Host Alice Cem; do
+for name in $OTHER Alice Cem; do
 	errors=$(log_errors "$LOGS/$name.log")
 	if [ -n "$errors" ]; then
 		fail "errors in $name.log"; echo "$errors" | head -5 | sed 's/^/         /'

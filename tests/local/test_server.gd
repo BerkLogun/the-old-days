@@ -23,10 +23,11 @@ func _test_config() -> void:
 			"OLDDAYS_BIND": "10.0.0.5", "OLDDAYS_METRICS_INTERVAL": "30"})
 	check(from_env.port == 7900 and from_env["max-players"] == 2 and from_env.bind == "10.0.0.5"
 			and is_equal_approx(from_env["metrics-interval"], 30.0), "environment variables are read")
+	check(DedicatedServer.config_from({"max-players": "32"}, {})["max-players"] == 32, "up to 32 players allowed")
 	var both := DedicatedServer.config_from({"port": "7901"}, {"OLDDAYS_PORT": "7900"})
 	check(both.port == 7901, "the command line wins over the environment")
 	for bad: Dictionary in [{"port": "abc"}, {"port": "0"}, {"port": "70000"}, {"max-players": "0"},
-			{"max-players": "9"}, {"idle-fps": "0"}, {"metrics-interval": "-1"}]:
+			{"max-players": "33"}, {"idle-fps": "0"}, {"metrics-interval": "-1"}]:
 		check(DedicatedServer.config_from(bad, {}).has("error"), "rejected: %s" % [bad])
 	check(DedicatedServer.is_requested({"server": ""}), "--server asks for a dedicated server")
 	check(not DedicatedServer.is_requested({"host": ""}) or OS.has_feature("dedicated_server"),

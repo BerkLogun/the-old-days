@@ -165,6 +165,8 @@ func _play(steps: Array) -> void:
 	for step in steps:
 		await get_tree().create_timer(step[0] - elapsed).timeout
 		elapsed = step[0]
+		if not is_instance_valid(items):
+			return  # the session ended (server closed, connection lost)
 		var item_id: StringName = step[2] if step.size() > 2 else &""
 		if step[1] is String and step[1] == PICK_UP:
 			_pick_up(item_id)
