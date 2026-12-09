@@ -23,7 +23,7 @@ tools/export_server.sh                       # build/server/olddays-server.arm64
 # The container image (from that export), and the same pushed for the VPS
 tools/build_server_image.sh                  # olddays-server:<version>
 tools/build_server_image.sh --push           # ghcr.io/berklogun/olddays-server
-docker run -p 7777:7777/udp olddays-server:0.3.0
+docker run -p 7777:7777/udp olddays-server:0.4.0
 ```
 
 Clients join it like any host: Join, the server's address, port 7777.
@@ -271,8 +271,8 @@ nothing is built on the VPS.
   - Memory limit 256 MB, memory + swap 256 MB; no CPU limit.
   - Restart policy `unless-stopped` (Coolify's default).
   - Environment variables `OLDDAYS_MAX_PLAYERS=4`, `OLDDAYS_METRICS_INTERVAL=60`
-    (the image's defaults, set explicitly). Image `0.3.0-a963da1` since
-    2026-12-09.
+    (the image's defaults, set explicitly). Image `0.4.0-ab59d2f` (text
+    chat) since 2026-12-09; `0.3.0-a963da1` before.
   - With a host port mapped, Coolify can't do rolling updates: a redeploy
     stops the old container (players are told the server closed) and
     starts the new one. The server was unreachable for about 8 s.
@@ -417,9 +417,10 @@ A snapshot stays inside one UDP packet up to about 80 players.
 **Limits in the code today:**
 - 32 players: `MAX_DEDICATED_PLAYERS` and the spawner's `spawn_limit`. The
   listen server stays at 4.
-- Released clients (v0.3.0) have a spawn limit of 4 and cannot show a 5th
-  player: raising the live server's count needs a new client release first.
-  The live server runs with `OLDDAYS_MAX_PLAYERS=4`.
+- v0.3.0 clients had a spawn limit of 4 and could not show a 5th player.
+  v0.4.0, the current release, is built with 32, so the live server's count
+  can be raised in Coolify (`OLDDAYS_MAX_PLAYERS`) without a new client. It
+  still runs with `OLDDAYS_MAX_PLAYERS=4`.
 - Four spawn points; more players start on them shifted by 1.2-1.5 m.
 - Everyone hears about everyone (`MovementReplicator._recipients`). If the
   world ever grows beyond one street, distance-based relevance there is the
