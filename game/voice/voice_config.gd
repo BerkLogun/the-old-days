@@ -20,15 +20,35 @@ const CHANNELS := 1
 const FRAME_MS := 20
 ## Samples per channel in one frame.
 const FRAME_SIZE := SAMPLE_RATE * FRAME_MS / 1000
-## Opus target bitrate in bits per second (VOIP mode; wideband voice is
-## clear from about 12 kbps).
-const BITRATE := 16000
+## Opus target bitrate in bits per second (VOIP mode). 20 kbps, not less:
+## measured with TwoVoIP 7.0.2, at 16 kbps the encoder never adds the
+## in-band FEC data (LBRR) even when told to expect loss, so a lost packet
+## could only be concealed; from 20 kbps it is there and a lost packet is
+## rebuilt from the next one. Packets are ~50 bytes.
+const BITRATE := 20000
 ## Opus encoder complexity 0..10 (CPU against quality).
 const COMPLEXITY := 5
 ## Expected packet loss for Opus in-band forward error correction: each
 ## packet carries a low-bitrate copy of the previous one, which the receiver
 ## uses when one goes missing.
 const EXPECTED_LOSS_PERCENT := 10
+
+## Denoise strength of the WebRTC conditioner (TwoVoipWebRTCConditioner's
+## DENOISING_* constant): moderate takes out fans and hiss without making
+## speech sound underwater. (Echo cancelling and automatic gain stay off:
+## players set their own input level.)
+const DENOISING_LEVEL := &"DENOISING_MODERATE"
+
+# --- Microphone ------------------------------------------------------------------
+
+## Most unread microphone sound kept: anything older is stale (the game
+## stalled) and is thrown away, never sent late.
+const MAX_BACKLOG_MS := 200
+## The microphone counts as giving nothing after this long without a frame
+## (no device, permission denied, unplugged).
+const NO_INPUT_TIMEOUT_MS := 3000
+## While it gives nothing, it is reopened this often.
+const REOPEN_EVERY_MS := 5000
 
 # --- Distance ------------------------------------------------------------------
 

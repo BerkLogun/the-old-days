@@ -20,20 +20,6 @@ extends RefCounted
 ## A packet to send (VoicePacket client format), in sending order.
 signal packet_ready(packet: PackedByteArray)
 
-# TODO(voice): these belong in VoiceConfig (docs/VOICE.md: every tunable in
-# one place); kept here until that file is updated.
-## Most unread microphone sound kept: anything older is stale (the game
-## stalled) and is thrown away, never sent late.
-const MAX_BACKLOG_MS := 200
-## The microphone counts as giving nothing after this long without a frame.
-const NO_INPUT_TIMEOUT_MS := 3000
-## While it gives nothing, it is reopened this often.
-const REOPEN_EVERY_MS := 5000
-## Denoise strength of the WebRTC conditioner (TwoVoipWebRTCConditioner's
-## DENOISING_* constant): moderate takes out fans and hiss without making
-## speech sound underwater.
-const DENOISING_LEVEL := &"DENOISING_MODERATE"
-
 ## How the gate opens (Settings.VoiceMode).
 var mode := Settings.VoiceMode.PUSH_TO_TALK
 ## Push-to-talk: the key is held (and the player's input is enabled).
@@ -222,19 +208,19 @@ func _check_input(available: int) -> void:
 		_last_input_ms = now
 		no_input = false
 		return
-	if now - _last_input_ms < NO_INPUT_TIMEOUT_MS:
+	if now - _last_input_ms < VoiceConfig.NO_INPUT_TIMEOUT_MS:
 		return
 	if not no_input:
 		no_input = true
-		VoiceLog.note("no_input", "no input from the microphone \"%s\" for %d ms" % [_device, NO_INPUT_TIMEOUT_MS])
-	if now - _last_open_ms >= REOPEN_EVERY_MS:
+		VoiceLog.note("no_input", "no input from the microphone \"%s\" for %d ms" % [_device, VoiceConfig.NO_INPUT_TIMEOUT_MS])
+	if now - _last_open_ms >= VoiceConfig.REOPEN_EVERY_MS:
 		_source.set_active(false)
 		_open()
 		no_input = true  # until a frame actually arrives
 
 
 func _max_backlog_frames() -> int:
-	return maxi(_input_chunk, int(_conditioner_rate * MAX_BACKLOG_MS / 1000.0))
+	return maxi(_input_chunk, int(_conditioner_rate * VoiceConfig.MAX_BACKLOG_MS / 1000.0))
 
 
 ## Throws away all but the newest chunk: sound this old would arrive late.
@@ -341,7 +327,7 @@ func _make_conditioner() -> bool:
 			# Our own gain and gate; echo cancelling needs the speaker signal.
 			conditioner.set_agc_enabled(false)
 			conditioner.set_echo_cancel_enabled(false)
-			conditioner.set_denoising_level(ClassDB.class_get_integer_constant(kind, DENOISING_LEVEL))
+			conditioner.set_denoising_level(ClassDB.class_get_integer_constant(kind, VoiceConfig.DENOISING_LEVEL))
 		conditioner.set_gain(_gain)
 		_conditioner = conditioner
 		_conditioner_rate = rate

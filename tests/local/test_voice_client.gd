@@ -307,7 +307,7 @@ func _test_failures() -> void:
 	print("Microphone failures")
 	var changes := _state_changes
 	_source.delivers = false
-	await seconds(VoiceCapture.NO_INPUT_TIMEOUT_MS / 1000.0 + 0.3)
+	await seconds(VoiceConfig.NO_INPUT_TIMEOUT_MS / 1000.0 + 0.3)
 	check(not _voice.is_available() and _voice.get_unavailable_reason() == VoiceClient.NO_INPUT_TEXT,
 			"no frames for a while: \"%s\"" % _voice.get_unavailable_reason())
 	check(_state_changes > changes, "state_changed told the UI")
