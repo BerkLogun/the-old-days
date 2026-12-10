@@ -13,7 +13,8 @@
 #   LAUNCHER_BIN=<exported debug launcher executable>
 #   PACKAGE_DIR=<dir with TheOldDays-0.6.0-macos-arm64.zip and ...-0.6.1-...>
 #   GAME_ARGS="--game:--headless --game:-- --game:--quit-after-seconds=6"
-#   KEEP=1   keep the scratch directory (its path is printed)
+#   WINDOWED=1   with LAUNCHER_BIN: show the launcher's window (not headless)
+#   KEEP=1       keep the scratch directory (its path is printed)
 #
 # Releases are signed by tools/release/make_manifest.sh with a throwaway key;
 # the launcher (a debug build) is pointed at its public half with
@@ -78,6 +79,7 @@ launcher() {
 	LOG="$WORK/launcher.log"
 	local command=("$GODOT" --headless --path "$REPO/launcher")
 	[ -n "${LAUNCHER_BIN:-}" ] && command=("$LAUNCHER_BIN" --headless)
+	[ -n "${LAUNCHER_BIN:-}" ] && [ -n "${WINDOWED:-}" ] && command=("$LAUNCHER_BIN")
 	# shellcheck disable=SC2086
 	env OLDDAYS_INSTALL_ROOT="$ROOT" OLDDAYS_UPDATE_URL="http://127.0.0.1:$PORT" \
 		OLDDAYS_TEST_PUBLIC_KEY="$WORK/key/public.pem" ${LAUNCHER_ENV:-} \
