@@ -305,11 +305,14 @@ nothing is built on the VPS.
   - Memory limit 256 MB, memory + swap 256 MB; no CPU limit.
   - Restart policy `unless-stopped` (Coolify's default).
   - Environment variables `OLDDAYS_MAX_PLAYERS=4`, `OLDDAYS_METRICS_INTERVAL=60`
-    (the image's defaults, set explicitly). Image `0.6.0-f0e9112`
-    (protocol 2, launcher release) since 2026-12-10; `0.5.0-716344a` (voice
-    chat) earlier that day; `0.4.0-ab59d2f` (text chat) from 2026-12-09,
-    `0.3.0-a963da1` before. Game 0.6.1 changed no netcode, so the server
-    stayed on 0.6.0.
+    (the image's defaults, set explicitly). Image `0.6.1-4f6e754`
+    (protocol 2, the bakkal refill of game 0.7.0, built before the version
+    bump) since 2026-12-10 19:00; `0.6.0-f0e9112` (launcher release) earlier
+    that day, `0.5.0-716344a` (voice chat) before it; `0.4.0-ab59d2f` (text
+    chat) from 2026-12-09, `0.3.0-a963da1` before. Game 0.6.1 changed no
+    netcode, so the server stayed on 0.6.0 for it. The refill needs the new
+    server (old servers don't have the shop's nodes), though not a protocol
+    bump: deploy the server with or before the client.
   - With a host port mapped, Coolify can't do rolling updates: a redeploy
     stops the old container (players are told the server closed) and
     starts the new one. The server was unreachable for about 8 s.
