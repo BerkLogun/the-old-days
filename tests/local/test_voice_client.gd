@@ -39,6 +39,7 @@ func run() -> void:
 	await _test_disabled()
 	await _test_stale_input()
 	await _test_failures()
+	await _test_digital_silence()
 	var recorded := await _record_speech(1.0)
 	await _test_speaker_setup()
 	await _test_playback(recorded)
@@ -379,6 +380,28 @@ func _client_frame() -> void:
 
 func _puppet() -> Player:
 	return _world.get_node_or_null("Players/%d" % PUPPET_ID) as Player
+
+
+func _test_digital_silence() -> void:
+	print("Microphone that delivers only exact zeros (macOS before the permission is allowed)")
+	var capture := _voice.get_capture()
+	Settings.voice_enabled = false
+	Settings.voice_enabled = true
+	_source.level = 0.0
+	var reopens := capture.silence_reopens
+	var opens := _source.open_count
+	await seconds(VoiceConfig.SILENCE_REOPEN_MS / 1000.0 + VoiceConfig.REOPEN_EVERY_MS / 1000.0 + 0.5)
+	check(capture.silence_reopens > reopens and _source.open_count > opens,
+			"exact-zero input is reopened (%d reopen(s))" % (capture.silence_reopens - reopens))
+	check(_voice.is_available(), "without marking the microphone unavailable")
+	_source.level = LOUD
+	await seconds(0.3)
+	check(capture.level > 0.0, "sound after the reopen reaches the meter (level %.3f)" % capture.level)
+	reopens = capture.silence_reopens
+	await seconds(VoiceConfig.SILENCE_REOPEN_MS / 1000.0 + 0.5)
+	check(capture.silence_reopens == reopens, "a microphone with real sound is left alone")
+	_source.level = 0.0
+	await _client_frame()
 
 
 func _test_speaker_setup() -> void:

@@ -54,6 +54,8 @@ var frames_conditioned := 0
 var frames_encoded := 0
 var condition_usec := 0
 var encode_usec := 0
+## Times a digitally silent microphone was reopened (see _check_silence).
+var silence_reopens := 0
 
 var _source: VoiceInputSource
 var _conditioner: Variant = null
@@ -70,6 +72,10 @@ var _hang_left := 0
 var _preroll: Array[PackedVector2Array] = []
 var _last_input_ms := 0
 var _last_open_ms := 0
+## Last time a frame held anything but exact zeros (see _check_silence).
+var _last_sound_ms := 0
+## How long to wait before the next reopen of a digitally silent microphone.
+var _silence_reopen_delay_ms := VoiceConfig.REOPEN_EVERY_MS
 var _empty := PackedVector2Array()
 
 
@@ -176,7 +182,10 @@ func process() -> void:
 	var chunks := ceili(float(_max_backlog_frames()) / _input_chunk)
 	while chunks > 0 and _source.get_frames_available() >= _input_chunk:
 		chunks -= 1
-		_process_chunk(_source.take_frames(_input_chunk))
+		var frames := _source.take_frames(_input_chunk)
+		_note_sound(frames)
+		_process_chunk(frames)
+	_check_silence()
 
 
 ## Encode/decode cost and sizes so far (tests, diagnostics).
@@ -194,6 +203,7 @@ func _open() -> void:
 	var now := Time.get_ticks_msec()
 	_last_open_ms = now
 	_last_input_ms = now
+	_last_sound_ms = now
 	no_device = not _source.has_audio_device()
 	if no_device:
 		open_failed = true
@@ -235,6 +245,41 @@ func _check_input(available: int) -> void:
 		_source.set_active(false)
 		_open()
 		no_input = true  # until a frame actually arrives
+
+
+## Remembers when the microphone last gave real sound. A real microphone's
+## noise floor is never exactly zero; only a stream that carries no sound at
+## all is.
+func _note_sound(frames: PackedVector2Array) -> void:
+	for frame in frames:
+		if frame.x != 0.0 or frame.y != 0.0:
+			_last_sound_ms = Time.get_ticks_msec()
+			_silence_reopen_delay_ms = VoiceConfig.REOPEN_EVERY_MS
+			return
+
+
+## Reopens a microphone that delivers frames of exact zeros. That is what
+## macOS gives an input opened before the player answered the microphone
+## prompt: once they allow it, the open input stays silent until it is
+## opened again (found in 0.6.0; a game restart fixed it). Reopening is
+## cheap, backs off like _check_input, and does not mark the microphone as
+## unavailable: a muted interface may deliver true silence too.
+func _check_silence() -> void:
+	if no_device or open_failed or no_input:
+		return
+	var now := Time.get_ticks_msec()
+	if now - _last_sound_ms < VoiceConfig.SILENCE_REOPEN_MS:
+		return
+	if now - _last_open_ms < _silence_reopen_delay_ms:
+		return
+	VoiceLog.note("silence", "only digital silence from the microphone \"%s\" for %d ms: opening it again"
+			% [_device, now - _last_sound_ms])
+	_silence_reopen_delay_ms = mini(_silence_reopen_delay_ms * 2, VoiceConfig.REOPEN_MAX_MS)
+	var last_sound := _last_sound_ms
+	_source.set_active(false)
+	_open()
+	_last_sound_ms = last_sound  # still silent until a real frame arrives
+	silence_reopens += 1
 
 
 func _max_backlog_frames() -> int:

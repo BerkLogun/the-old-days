@@ -51,6 +51,10 @@ const NO_INPUT_TIMEOUT_MS := 3000
 ## long after each failed try, up to REOPEN_MAX_MS.
 const REOPEN_EVERY_MS := 5000
 const REOPEN_MAX_MS := 60000
+## Exact-zero frames for this long mean an input with no sound at all
+## (macOS: opened before the microphone was allowed): it is reopened, on
+## the same backoff as above.
+const SILENCE_REOPEN_MS := 2000
 
 # --- Distance ------------------------------------------------------------------
 
