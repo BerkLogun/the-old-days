@@ -1,13 +1,15 @@
 # Launcher and OTA update system: report
 
 Written 2026-12-10 on the Mac mini (Apple Silicon), branch
-`feature/ota-launcher`. Nothing was deployed, released or merged: no VPS,
-no Coolify, no GitHub release. The contract everything follows is
+`feature/ota-launcher`. Released the same day: merged (PR #9), update
+server deployed, GitHub release `v0.6.0`; current state in
+[UPDATE_SERVER.md](UPDATE_SERVER.md), "Status". The contract everything follows is
 [UPDATE_SYSTEM.md](UPDATE_SYSTEM.md); the server side is
 [UPDATE_SERVER.md](UPDATE_SERVER.md).
 
 **Before the first release you must decide or do four things** (details in
-section 17):
+section 17). Status 2026-12-10: 1–3 done (domain confirmed, key copied to
+the MacBook as well, server redeployed as 0.6.0); 4 is still open.
 
 1. Confirm the update domain. `https://olddays-updates.berkod.dev` is my
    placeholder, compiled into the launcher (`launcher/core/config.gd`).
@@ -358,7 +360,8 @@ is on the server.
 
 - **No Windows run-time testing** (above).
 - **No launcher self-update.** A new launcher is a manual download.
-- **The update domain is a placeholder** until you confirm it.
+- **The update domain is compiled in** (`olddays-updates.berkod.dev`,
+  confirmed). Moving it means a new launcher for everyone.
 - **Ad-hoc signing only.** The launcher app needs one manual Gatekeeper
   approval; Windows shows SmartScreen once.
 - **Running-game and launcher locks are pid files.** A reused pid can read

@@ -5,10 +5,19 @@ how the server that hands it to the launcher is deployed. The formats
 (manifest, signatures, server layout) are the contract in
 [UPDATE_SYSTEM.md](UPDATE_SYSTEM.md); this file is the how-to.
 
-**Status: nothing here has been deployed.** There is no update server yet, no
-DNS record, no Coolify application and no published release. The scripts were
-tested on the release Mac against local directories only (see "What was
-tested" at the end). The domain below is a placeholder to confirm.
+**Status (2026-12-10): deployed.** `https://olddays-updates.berkod.dev`
+serves the `stable` channel from the Coolify application `olddays-updates`
+(project `olddays`, environment `production`), image
+`ghcr.io/berklogun/olddays-updates:1`, data in `/srv/olddays-updates` on the
+VPS. Releases so far:
+
+| Date | Game | Minimum launcher | Notes |
+|---|---|---|---|
+| 2026-12-10 | 0.6.0 | 1.0.0, then 1.0.1 | first launcher release; manifest re-signed to require launcher 1.0.1 (macOS microphone fix) |
+| 2026-12-10 | 0.6.1 | 1.0.1 | microphone works after the first-time permission without a restart |
+
+The launchers are attached to the GitHub release `v0.6.0` (now 1.0.1). The
+dedicated server runs 0.6.0 (protocol 2, which 0.6.1 also speaks).
 
 ## What the update server is
 
@@ -88,11 +97,12 @@ versions nobody can still need by hand.
 
 ## First deploy (Coolify, admin.berkod.dev)
 
-To do once. None of this has been done.
+Done once, on 2026-12-10; kept as the record of how. Where the deploy
+differed from these steps it says so.
 
 1. **Confirm the domain.** The launcher has it compiled in as
    `UPDATE_BASE_URL` in `launcher/core/config.gd`, currently
-   `https://olddays-updates.berkod.dev` (a placeholder until confirmed).
+   `https://olddays-updates.berkod.dev` (confirmed).
    Launchers already handed out keep the URL they were built with, so settle
    it before the first launcher goes to a player. Create a DNS A record for
    it pointing at the VPS.
@@ -127,8 +137,10 @@ To do once. None of this has been done.
    - Persistent storage: a directory (bind) mount, host
      `/srv/olddays-updates` to container `/srv/updates`, read-only if the
      form offers it (the container only reads).
-   - Healthcheck: on, path `/healthz`, port 8080, expect 200.
+   - Healthcheck: on, host `127.0.0.1` (nginx listens on IPv4 only, so
+     `localhost` can fail), path `/healthz`, port 8080, expect 200.
    - Memory limit 64 MB. Restart policy `unless-stopped` (the default).
+     As deployed, no memory limit is set yet.
 5. Deploy, then check from the Mac: `curl https://olddays-updates.berkod.dev/healthz`
    prints `ok`. `https://olddays-updates.berkod.dev/stable/manifest.json` is
    404 until the first release is published.
@@ -307,5 +319,11 @@ falls back to it if the current one is missing or corrupt (UPDATE_SYSTEM.md).
   ad-hoc signed, and the extracted zip passes `codesign`; the exported macOS
   game starts headless. The Windows build was not run (no Windows here).
 - `build_launcher.sh` for both platforms (the launcher scene was a stub).
-- **Not run:** `docker/update-server/test.sh` and the image (Docker was not
-  running), anything over real SSH, anything on the VPS or in Coolify.
+- **Not run then:** `docker/update-server/test.sh` and the image (Docker was
+  not running), anything over real SSH, anything on the VPS or in Coolify.
+
+Later the same day, at the deploy: `docker/update-server/test.sh` passed (24
+checks); on the VPS `/healthz` 200, the manifest 200 and a Range request 206
+through Traefik; the published releases were downloaded over public HTTPS and
+passed `verify_release.sh`; a release launcher on the Mac mini installed
+0.6.0 from scratch and later updated itself to 0.6.1.

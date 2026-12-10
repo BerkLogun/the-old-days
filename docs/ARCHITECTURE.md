@@ -31,7 +31,7 @@ and textures: [ASSET_PIPELINE.md](ASSET_PIPELINE.md).
 ```
 root
 ├── Network (autoload)             session, roster, transport (ENet)
-├── Settings (autoload)            sensitivity, volume; user://settings.cfg
+├── Settings (autoload)            mouse, volume, voice; user://settings.cfg
 └── Main                           game/core/main.gd: menus, world, Esc menu
     ├── RetroScreen / GameViewport  ~240p 3D view, upscaled (RenderProfile)
     │   └── World                   game/world/world.tscn
@@ -41,7 +41,8 @@ root
     │       ├── DroppedItems        DroppedItemSpawner puts dropped items here
     │       ├── InteractionService
     │       ├── MovementReplicator
-    │       └── Chat                ChatService: text chat and slash commands
+    │       ├── Chat                ChatService: text chat and slash commands
+    │       └── Voice               VoiceService: routes voice packets by distance
     └── UI (CanvasLayer, full resolution)
         ├── Hud                     follows the local player
         ├── ChatBox                 bottom-left chat, bound to World/Chat
@@ -190,9 +191,23 @@ Details, and how to add a command: [CHAT.md](CHAT.md).
 
 ## Settings
 
-`Settings` (autoload, `game/core/settings.gd`) holds `mouse_sensitivity`
-(multiplier, 0.2–3) and `master_volume` (0–1), loads `user://settings.cfg` on
-start and saves it when the Esc menu closes. It emits `changed`. Readers use
+`Settings` (autoload, `game/core/settings.gd`) holds the player's
+preferences, loads `user://settings.cfg` on start (every value is validated;
+a bad one falls back to its default) and saves it when the Esc menu closes:
+
+| Setting | Range (default) |
+|---|---|
+| `mouse_sensitivity` | multiplier 0.2–3 (1) |
+| `master_volume` | 0–1 (1) |
+| `voice_enabled` | on / off (on) |
+| `voice_mode` | push-to-talk / open mic (push-to-talk) |
+| `push_to_talk_keycode` | any key (V), the only rebindable key |
+| `voice_input_device` | an AudioServer device name ("Default"); a missing device falls back to the default without losing the choice |
+| `voice_volume` | 0–1 (1) |
+| `mic_gain` | 0–2 (1) |
+| `voice_activation_sensitivity` | 0–1 (0.6), the open-mic threshold |
+
+ It emits `changed`. Readers use
 the values directly (`PlayerInput` reads the sensitivity on every mouse
 motion). Tests point `Settings.path` at a test file. Only preferences go here;
 game state does not.

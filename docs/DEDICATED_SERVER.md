@@ -305,9 +305,11 @@ nothing is built on the VPS.
   - Memory limit 256 MB, memory + swap 256 MB; no CPU limit.
   - Restart policy `unless-stopped` (Coolify's default).
   - Environment variables `OLDDAYS_MAX_PLAYERS=4`, `OLDDAYS_METRICS_INTERVAL=60`
-    (the image's defaults, set explicitly). Image `0.5.0-716344a` (voice
-    chat) since 2026-12-10; `0.4.0-ab59d2f` (text chat) from 2026-12-09,
-    `0.3.0-a963da1` before.
+    (the image's defaults, set explicitly). Image `0.6.0-f0e9112`
+    (protocol 2, launcher release) since 2026-12-10; `0.5.0-716344a` (voice
+    chat) earlier that day; `0.4.0-ab59d2f` (text chat) from 2026-12-09,
+    `0.3.0-a963da1` before. Game 0.6.1 changed no netcode, so the server
+    stayed on 0.6.0.
   - With a host port mapped, Coolify can't do rolling updates: a redeploy
     stops the old container (players are told the server closed) and
     starts the new one. The server was unreachable for about 8 s.
@@ -315,9 +317,8 @@ nothing is built on the VPS.
   printed `<version>-<commit>` tag in Coolify (Configuration → Build & deploy
   → Tag) and press Redeploy. Clients must have the same network protocol
   ("Same protocol everywhere" above): when a release bumps it, redeploy at
-  the moment the client release is published. The VPS still runs 0.5.0
-  (protocol 1), which refuses 0.6.0 clients: it has to be redeployed with a
-  0.6.0 image when 0.6.0 is published.
+  the moment the client release is published. A client-only release (like
+  0.6.1) needs no redeploy.
 - **Logs:** Coolify → olddays-server → Runtime Logs, or on the VPS
   `sudo docker logs <container>`; Docker rotates them (10 MB x 3).
 
