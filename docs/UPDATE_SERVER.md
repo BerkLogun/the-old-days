@@ -15,9 +15,11 @@ VPS. Releases so far:
 |---|---|---|---|
 | 2026-12-10 | 0.6.0 | 1.0.0, then 1.0.1 | first launcher release; manifest re-signed to require launcher 1.0.1 (macOS microphone fix) |
 | 2026-12-10 | 0.6.1 | 1.0.1 | microphone works after the first-time permission without a restart |
+| 2026-12-10 | 0.7.0 | 1.0.1 | fresh cigarettes and beer at the bakkal (the crates in front of the shop) |
 
 The launchers are attached to the GitHub release `v0.6.0` (now 1.0.1). The
-dedicated server runs 0.6.0 (protocol 2, which 0.6.1 also speaks).
+dedicated server runs image `0.6.1-4f6e754` (protocol 2, which 0.6.0 to 0.7.0
+all speak): the 0.7.0 game code with the version not yet bumped.
 
 ## What the update server is
 
