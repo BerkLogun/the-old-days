@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Builds the release you send to friends.
+# Builds zips of the game to hand to friends directly, without the launcher.
+# Releases for the launcher / update server are made by tools/release/
+# (docs/UPDATE_SERVER.md); those packages have no "How to play.txt".
 #
 #   tools/export_release.sh            Windows (x86_64)
-#   tools/export_release.sh --macos    Windows and macOS (Apple Silicon + Intel)
+#   tools/export_release.sh --macos    Windows and macOS (Apple Silicon only)
 #
 # Output in build/:
-#   TheOldDays-<version>-windows-x86_64.zip   TheOldDays.exe + "How to play.txt"
-#   TheOldDays-<version>-macos.zip            The Old Days.app + "How to play.txt"
+#   TheOldDays-<version>-windows-x86_64.zip   TheOldDays.exe (+ dll) + "How to play.txt"
+#   TheOldDays-<version>-macos.zip            TheOldDays.app (arm64) + "How to play.txt"
 # Needs the Godot 4.7.2 export templates (Editor > Manage Export Templates).
 # Set GODOT to use another Godot binary.
 set -eu
@@ -36,6 +38,7 @@ echo "  build/TheOldDays-$VERSION-windows-x86_64.zip"
 
 if [ "${1:-}" = "--macos" ]; then
 	echo "Exporting macOS ($VERSION)..."
+	tools/release/make_macos_template.sh   # the preset's arm64-only template
 	export_preset "macOS" build/macos/TheOldDays.app
 	cp docs/PLAYING.md "build/macos/How to play.txt"
 	rm -f "build/TheOldDays-$VERSION-macos.zip"
