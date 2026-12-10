@@ -35,7 +35,7 @@ Setting up a game with friends: [PLAYING.md](PLAYING.md).
 
 | Thing | Authority | How it travels | Late joiners |
 |---|---|---|---|
-| Session, roster, version check | host (`Network`) | reliable RPCs in `network.gd` | sent the roster on accept |
+| Session, roster, protocol check | host (`Network`) | reliable RPCs in `network.gd` | sent the roster on accept |
 | Players existing | host (`PlayerSpawner`, a MultiplayerSpawner) | spawn / despawn, data `{id, name, spawn_index}` | spawned with the others |
 | Movement input (move, jump, sprint, yaw, pitch) | that player, as a request | `MovementReplicator._submit_inputs`, 30 batches/s, each input sent 3 times, unreliable | — |
 | A player's position, yaw, head pitch, grounded | host (simulates the inputs) | one snapshot per client, 20/s, unreliable (`MovementReplicator`) | next snapshot |
@@ -49,11 +49,77 @@ Setting up a game with friends: [PLAYING.md](PLAYING.md).
 
 ## Messages in detail
 
-**Joining.** Client connects → sends `_request_join(name, version)` → host
-checks version and free slot → `_accept_join(roster)` to the newcomer and
-`_add_roster_entry` to everyone else → `player_joined` → `PlayerSpawner`
-spawns the player node on every machine. Timeouts: 8 s to connect, 5 s to
-send the join request, 8 s without traffic drops a peer.
+**Joining.** Client connects → sends `_request_join(name, handshake)` → host
+checks the network protocol, then the free slot → `_accept_join(roster)` to
+the newcomer and `_add_roster_entry` to everyone else → `player_joined` →
+`PlayerSpawner` spawns the player node on every machine. Timeouts: 8 s to
+connect, 5 s to send the join request, 8 s without traffic drops a peer.
+
+**Versions.** Two numbers, independent of each other:
+
+- the **game version** (`config/version` in `project.godot`, `0.6.0`): what
+  players and logs see, and what the launcher installs. Never compared.
+- the **network protocol** (`const PROTOCOL_VERSION := 2` in `network.gd`):
+  two machines can play together when theirs are equal, whatever their game
+  versions. So a patch release that keeps the protocol plays with the release
+  before it, and nobody is locked out while the others update.
+
+The handshake is one string, `"<game version>+proto.<N>"`
+(`Network.handshake_version()`, e.g. `0.6.0+proto.2`), in the version argument
+`_request_join` has always had. `NetworkSession.parse_handshake` reads it on
+the host:
+
+| Client sends | Read as | Host (protocol 2) answers |
+|---|---|---|
+| `0.6.3+proto.2` | game 0.6.3, protocol 2 | accepted; logs `player 5 joined as "Ali" (2/4), game version 0.6.3` |
+| `0.5.0` (no `+proto.`: 0.5.0 and older) | protocol 1 | "This server needs a newer game (network protocol 2, yours 1). Please update with the launcher." |
+| `0.7.0+proto.3` | protocol 3 | "This server is out of date: it needs an older game (network protocol 2, yours 3). The host needs to update." |
+| anything malformed | protocol 0 | "This server could not read your game's version. Please update with the launcher." |
+
+The reason is shown in the client's menu (the `_rejected` RPC, as for "The
+game is full"), and the host logs `rejecting peer 5 (game version 0.5.0):
+<reason>`. The protocol is checked before the free slot, so a full server
+still tells an old client to update. The handshake is text from the network:
+the protocol must be plain digits (1 to 999999, no sign, no leading zero), the
+game version at most 32 characters of letters, digits and `.-_+`; anything
+else is refused, and what is logged of it is cut to 32 characters with every
+other character as `?`, so a client can't write its own lines into the
+server log.
+
+**When to bump `PROTOCOL_VERSION`:** in any change after which an old and a
+new build can't play together:
+
+- an `@rpc` function added, removed, renamed or given other arguments, in any
+  script;
+- the replicated scene tree: a networked node renamed or moved, a spawner or
+  synchronizer added or removed, a synchronized property added or removed;
+- a packet format (movement inputs and snapshots, voice packets, the item
+  state bytes, spawn data), or a rule both sides must agree on (tick rate
+  assumptions, channel numbers, ENet compression).
+
+Not for: art, sound, UI, settings, fixes that only change what one machine
+does. If unsure, bump: a needless bump costs one "please update", a missing
+one costs a broken session. Bumping it means the server must be redeployed
+when the client release is published
+([DEDICATED_SERVER.md](DEDICATED_SERVER.md), "Same protocol everywhere").
+
+**Why one string and not a new argument or RPC.** Godot sends an RPC as a
+number (its place in the node's RPC names, sorted) and checks a checksum of
+that list when two machines first talk about a node. Tried on 0.5.0 with one
+RPC added to the client's `network.gd`: the server logs "The rpc node
+checksum failed" and drops the join request, and the client gets "Lost
+connection to the host." after 5 s, with no reason. So the RPCs of
+`network.gd` and their arguments are frozen: changing them takes the
+"please update" message away from every older client. Put new session
+messages on another node.
+
+**0.5.0 and 0.6.0** (tried with both builds, both directions): a 0.5.0 client
+joining a 0.6.0 server gets the "needs a newer game ... update with the
+launcher" message above. A 0.6.0 client joining a 0.5.0 server gets 0.5.0's
+own message, "Version mismatch: host has 0.5.0, you have 0.6.0+proto.2."
+(0.5.0 compared the whole string). 0.6.0 is protocol 2 only because protocol
+1 had to mean "no protocol in the handshake"; nothing else on the wire
+changed.
 
 **Leaving.** A client leaving (or crashing) makes the host remove it from the
 roster and free its player node, which despawns it everywhere. The host
@@ -184,8 +250,10 @@ everywhere; prefer state that replicates over messages that must all arrive.
 
 ## Testing it
 
-`tests/run_multiplayer_test.sh` (joining, leaving, crashes, full game, wrong
-version), `run_sync_test.sh` (movement and animation as seen by others),
+`tests/run_multiplayer_test.sh` (joining, leaving, crashes, full game),
+the `handshake` module of the local tests (`tests/local/test_handshake.gd`:
+the handshake parser, and joins over ENet by clients sending other game
+versions and protocols), `run_sync_test.sh` (movement and animation as seen by others),
 `run_impairment_test.sh` (the same over latency, jitter, loss and Wi-Fi-style
 bursts, through `tests/udp_impair.py`),
 `run_social_test.sh` (items, dropping, picking up, a late joiner),
