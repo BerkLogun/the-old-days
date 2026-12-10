@@ -43,6 +43,16 @@ static func is_allowed_url(url: String, debug_build: bool) -> bool:
 	return url.begins_with("https://") or (debug_build and url.begins_with("http://"))
 
 
+## The key releases must be signed with. Debug builds (never release ones)
+## take another from the file OLDDAYS_TEST_PUBLIC_KEY names, so tests can
+## sign with a throwaway key instead of the real one.
+static func public_key_pem() -> String:
+	var override := OS.get_environment("OLDDAYS_TEST_PUBLIC_KEY")
+	if OS.is_debug_build() and not override.is_empty():
+		return FileAccess.get_file_as_string(override)
+	return preload("res://core/release_key.gd").PEM
+
+
 static func manifest_url() -> String:
 	return "%s/%s/manifest.json" % [base_url(), CHANNEL]
 
