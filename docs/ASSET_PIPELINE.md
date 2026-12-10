@@ -234,7 +234,8 @@ The level is built from modules, all 1 unit = 1 m, put together in Godot:
   0.11 m, kerb towards -Y with a chamfer and a lower collider so players walk up it),
   `Env_GardenWall_01..02` (plastered, with a pillar; the second with a railing to
   1.8 m, used for the boundary). Single pieces: `Env_Bollard_01`, `Env_StreetLamp_01`
-  (arm towards -Y), `Env_Kiosk_01`, `Furniture_Bench_01` (sitting side -Y).
+  (arm towards -Y), `Env_Kiosk_01`, `Furniture_Bench_01` (sitting side -Y),
+  `Furniture_ShopCrates_01` (two fruit crates and a cigarette tray, front -Y).
 
 To add a module: add a builder to the kit script, run it, add a game material if it
 uses a new one, `tools/export_assets.sh`, then give it a letter in `ApartmentBlock`
@@ -257,6 +258,7 @@ kit's pixel font, which has the Turkish capitals (Ç Ğ İ Ö Ş Ü).
 | `Env_Bollard_01`, `Env_StreetLamp_01` | 150, 154 | `T_Street` 256² | placed as is | – |
 | `Env_Kiosk_01` | 74 | `T_Kiosk` 128² | placed as is | – |
 | `Furniture_Bench_01` | 204 | `T_Bench` 64² | placed as is | – |
+| `Furniture_ShopCrates_01` | 30 | `T_ShopCrates` 128² | the bakkal's display (`game/world/shop_display.tscn`), goods on top | – |
 
 "Harbor Lager" is a made-up brand; the shops, the kiosk's goods and the ice-cream
 freezer carry no real brands.
