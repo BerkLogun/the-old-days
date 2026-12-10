@@ -21,7 +21,8 @@ Mac: unzip and open TheOldDays. The first time, macOS says it can't check
 the app: open System Settings > Privacy & Security, scroll down and click
 "Open Anyway". Allow incoming connections if asked.
 
-Everyone must use the same version of the game: the host refuses other versions.
+Everyone needs a copy that can play with the host's. The launcher keeps yours
+up to date; if joining says "needs a newer game", update with the launcher.
 
 
 CONTROLS
@@ -51,8 +52,9 @@ needs router settings.
 1. Type your name.
 2. Under Host IP type 92.5.57.199 (port 7777) and click Join.
 
-Up to 4 players at once. The server runs one version of the game: if it says
-"Version mismatch", get the copy that matches.
+Up to 4 players at once. If it says "This server needs a newer game", update
+with the launcher. If it says "This server is out of date" or "Version
+mismatch", the server hasn't been updated yet: tell whoever runs it.
 
 
 PLAYING ON THE SAME NETWORK (same house / same Wi-Fi)
@@ -114,8 +116,12 @@ IF SOMETHING GOES WRONG
         isn't hosting yet.
   "The game is full (4 players)."
         4 players is the maximum.
+  "This server needs a newer game ... Please update with the launcher."
+        Your copy is too old for this host: update with the launcher.
+  "This server is out of date ... The host needs to update."
+        Your copy is newer than the host's: the host has to update.
   "Version mismatch: host has ..., you have ..."
-        Someone has an older or newer copy; everyone needs the same one.
+        The host still has version 0.5.0 or older: the host has to update.
   "The host closed the game."
         The host quit; someone else can host. On the server: it is being
         updated, join again in a minute.

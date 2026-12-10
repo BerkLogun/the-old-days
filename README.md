@@ -16,10 +16,11 @@ port forwarding, CGNAT and the Tailscale / ZeroTier route.
 
 - Main menu with name / host IP / port, Host, Join, Quit (input validated).
 - ENet multiplayer, up to 4 players (host + 3). The host owns the roster: it validates
-  join requests (game version, free slot), assigns players by their network peer id,
+  join requests (network protocol, free slot), assigns players by their network peer id,
   spawns and despawns them for everyone (including players who join later).
 - Disconnects: leaving, crashing (dropped within ~8 s), a full game ("The game is full"),
-  a wrong version, and the host closing the game ("The host closed the game.") all return
+  an incompatible version ("This server needs a newer game ... Please update with the
+  launcher."), and the host closing the game ("The host closed the game.") all return
   players to the menu with a message; the host keeps running when clients leave.
 - Movement: server-authoritative with client prediction. Clients send numbered inputs
   (30 batches a second, each input three times); the server simulates them with the same
@@ -193,8 +194,14 @@ tools/export_server.sh            # build/server/olddays-server.arm64 (Linux ARM
   the .exe (one file), unsigned, so SmartScreen warns once. macOS: universal, ad-hoc
   signed, not notarized, so Gatekeeper needs "Open Anyway" once.
 - `tests/`, `tools/`, `build/` and Markdown files are left out of the builds.
-- Bump `config/version` in `project.godot` for every build you send out: players
-  with a different version are refused by the host, with a message saying both versions.
+- Bump `config/version` in `project.godot` for every build you send out (and the two
+  macOS version fields in `export_presets.cfg` to the same). It is what players see; it
+  does not decide who can play together.
+- Bump `const PROTOCOL_VERSION` in `game/network/network.gd` when old and new builds can't
+  play together (RPCs, replicated nodes, packet formats; the list is in
+  [docs/NETWORKING.md](docs/NETWORKING.md), "Versions"). Players with another protocol are
+  refused with a message telling them to update, and the dedicated server has to be
+  redeployed with that release ([docs/DEDICATED_SERVER.md](docs/DEDICATED_SERVER.md)).
 
 ## Networking notes
 

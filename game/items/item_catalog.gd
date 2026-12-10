@@ -21,7 +21,8 @@ static func find(id: StringName) -> ItemDefinition:
 
 ## Position of [param id] in the catalog (-1 if unknown): a one-byte name for
 ## it on the network. The catalog is the same list on every machine running
-## the same game version (Network checks the version on joining).
+## the same network protocol (Network checks it on joining), so changing the
+## list means bumping NetworkSession.PROTOCOL_VERSION.
 static func index_of(id: StringName) -> int:
 	var catalog := _catalog()
 	for i in catalog.items.size():

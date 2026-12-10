@@ -213,7 +213,8 @@ data in a plain state Dictionary, which fits this shape.
 | What | How |
 |---|---|
 | Menu, settings, dedicated-server config, Esc menu, HUD binding, controller, items, interaction, chat (core, box, keys), animator, sync maths, rendering, assets | `tests/test_local.tscn` (one process; modules in `tests/local/`) |
-| Joining, leaving, crashes, version check, full game | `tests/run_multiplayer_test.sh` |
+| Joining, leaving, crashes, full game | `tests/run_multiplayer_test.sh` |
+| Version handshake: parser, joins with other game versions and protocols | `tests/test_local.tscn -- --only=handshake` |
 | Movement, look and animation as others see it | `tests/run_sync_test.sh` |
 | Smoking, drinking, dropping, picking up, late join | `tests/run_social_test.sh` |
 | Chat on a listen host and a dedicated server: delivery, order, names, forging, commands, leaving mid-chat | `tests/run_chat_test.sh` |
