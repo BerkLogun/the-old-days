@@ -106,8 +106,22 @@ section 15.
   player approves it once: right-click the app, Open, Open; or try to open
   it, then System Settings, Privacy & Security, "Open Anyway". I could not
   run that browser path headless, so it is not tested.
-- Each new game build has a new ad-hoc signature, so macOS will probably ask
-  for the microphone again after every update. Not tested.
+**Microphone (fixed in launcher 1.0.1):**
+
+- The launcher starts the game as its own child process, so macOS treats the
+  launcher as the game's *responsible* process and asks for the microphone
+  on the launcher's behalf. Launcher 1.0.0 had no microphone usage text or
+  audio-input entitlement, so macOS refused without asking and voice chat
+  recorded silence. The player found this on 0.6.0: the mic test meter
+  didn't move.
+- Launcher 1.0.1 has both (`launcher/export_presets.cfg`), and
+  `build_launcher.sh` refuses to build a launcher without them. Confirmed on
+  this Mac: through 1.0.1 the mic test meter moves.
+- The prompt and the System Settings entry are named **TheOldDaysLauncher**.
+  The permission follows the launcher's signature, not the game's, so a game
+  update does not ask again; a new launcher build does.
+- The 0.6.0 manifest was republished with `min_launcher_version` 1.0.1, so a
+  1.0.0 launcher asks for the new launcher.
 
 ## 5. Shared update backend
 

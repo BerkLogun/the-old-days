@@ -46,6 +46,14 @@ for platform in "$@"; do
 		tools/release/make_macos_template.sh
 		godot_export launcher "macOS" "$OUT/macos/TheOldDaysLauncher.app"
 		validate_macos_app "$OUT/macos/TheOldDaysLauncher.app" "$BUNDLE_ID" "$VERSION"
+		# The game is the launcher's child process, so macOS asks for the
+		# microphone on the launcher's behalf: without these two the game
+		# silently gets no voice input (found in 0.6.0 with launcher 1.0.0).
+		/usr/libexec/PlistBuddy -c "Print :NSMicrophoneUsageDescription" \
+			"$OUT/macos/TheOldDaysLauncher.app/Contents/Info.plist" >/dev/null 2>&1 ||
+			die "the launcher has no NSMicrophoneUsageDescription (privacy/microphone_usage_description in launcher/export_presets.cfg)"
+		codesign -d --entitlements - "$OUT/macos/TheOldDaysLauncher.app" 2>/dev/null | grep -q "com.apple.security.device.audio-input" ||
+			die "the launcher lacks the audio-input entitlement (codesign/entitlements/audio_input in launcher/export_presets.cfg)"
 		zip_macos_app "$OUT/macos/TheOldDaysLauncher.app" "$zip" "$BUNDLE_ID" "$VERSION"
 		;;
 	*)

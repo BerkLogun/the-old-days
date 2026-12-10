@@ -457,6 +457,10 @@ func rollback() -> String:
 ## inherits the launcher's working directory and environment
 ## (OS.create_process forks/CreateProcess with no directory change); a Godot
 ## game finds its data next to its own executable, so that does not matter.
+## On macOS this makes the launcher the game's "responsible" process: the
+## microphone prompt and permission are the launcher's, which is why the
+## launcher's export preset carries the mic usage text and audio-input
+## entitlement (without them voice chat silently records nothing).
 func launch_game(arguments: PackedStringArray = []) -> String:
 	var version := installed_version()
 	if version.is_empty():
