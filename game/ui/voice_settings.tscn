@@ -1,0 +1,249 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/ui/voice_settings.gd" id="1_voice"]
+[ext_resource type="Script" path="res://game/ui/voice_level_meter.gd" id="2_meter"]
+
+[node name="VoiceSettings" type="VBoxContainer"]
+custom_minimum_size = Vector2(500, 0)
+theme_override_constants/separation = 8
+script = ExtResource("1_voice")
+
+[node name="Title" type="Label" parent="."]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.93, 0.79, 0.45, 1)
+theme_override_font_sizes/font_size = 28
+text = "VOICE CHAT"
+horizontal_alignment = 1
+
+[node name="Status" type="Label" parent="."]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.79, 0.69, 0.53, 1)
+theme_override_font_sizes/font_size = 14
+text = "Voice chat starts when you are in a session."
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="Scroll" type="ScrollContainer" parent="."]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 430)
+layout_mode = 2
+follow_focus = true
+horizontal_scroll_mode = 0
+
+[node name="Margin" type="MarginContainer" parent="Scroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/margin_right = 14
+
+[node name="Rows" type="VBoxContainer" parent="Scroll/Margin"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 8
+
+[node name="EnabledCheck" type="CheckButton" parent="Scroll/Margin/Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+button_pressed = true
+text = "Voice chat"
+
+[node name="ModeRow" type="HBoxContainer" parent="Scroll/Margin/Rows"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="ModeLabel" type="Label" parent="Scroll/Margin/Rows/ModeRow"]
+custom_minimum_size = Vector2(170, 0)
+layout_mode = 2
+text = "Activation"
+
+[node name="ModeOption" type="OptionButton" parent="Scroll/Margin/Rows/ModeRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="KeyRow" type="HBoxContainer" parent="Scroll/Margin/Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="KeyLabel" type="Label" parent="Scroll/Margin/Rows/KeyRow"]
+custom_minimum_size = Vector2(170, 0)
+layout_mode = 2
+text = "Push-to-talk key"
+
+[node name="KeyButton" type="Button" parent="Scroll/Margin/Rows/KeyRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "Click, then press the key to hold while talking."
+text = "V"
+
+[node name="KeyMessage" type="Label" parent="Scroll/Margin/Rows"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_colors/font_color = Color(0.79, 0.69, 0.53, 1)
+theme_override_font_sizes/font_size = 14
+horizontal_alignment = 2
+autowrap_mode = 3
+
+[node name="MicHeader" type="Label" parent="Scroll/Margin/Rows"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.93, 0.79, 0.45, 1)
+theme_override_font_sizes/font_size = 14
+text = "MICROPHONE"
+
+[node name="DeviceRow" type="HBoxContainer" parent="Scroll/Margin/Rows"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="DeviceLabel" type="Label" parent="Scroll/Margin/Rows/DeviceRow"]
+custom_minimum_size = Vector2(170, 0)
+layout_mode = 2
+text = "Input device"
+
+[node name="DeviceOption" type="OptionButton" parent="Scroll/Margin/Rows/DeviceRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(150, 0)
+layout_mode = 2
+size_flags_horizontal = 3
+clip_text = true
+fit_to_longest_item = false
+
+[node name="DeviceNote" type="Label" parent="Scroll/Margin/Rows"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_colors/font_color = Color(0.79, 0.69, 0.53, 1)
+theme_override_font_sizes/font_size = 14
+text = "Not connected: the default microphone is used meanwhile."
+horizontal_alignment = 2
+autowrap_mode = 3
+
+[node name="GainRow" type="HBoxContainer" parent="Scroll/Margin/Rows"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="GainLabel" type="Label" parent="Scroll/Margin/Rows/GainRow"]
+custom_minimum_size = Vector2(170, 0)
+layout_mode = 2
+text = "Input level"
+
+[node name="GainSlider" type="HSlider" parent="Scroll/Margin/Rows/GainRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+max_value = 2.0
+step = 0.05
+value = 1.0
+
+[node name="GainValue" type="Label" parent="Scroll/Margin/Rows/GainRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(52, 0)
+layout_mode = 2
+text = "100%"
+horizontal_alignment = 2
+
+[node name="MeterRow" type="HBoxContainer" parent="Scroll/Margin/Rows"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="MeterLabel" type="Label" parent="Scroll/Margin/Rows/MeterRow"]
+custom_minimum_size = Vector2(170, 0)
+layout_mode = 2
+text = "Mic test"
+
+[node name="LevelMeter" type="Control" parent="Scroll/Margin/Rows/MeterRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 14)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+mouse_filter = 2
+script = ExtResource("2_meter")
+
+[node name="MeterSpacer" type="Control" parent="Scroll/Margin/Rows/MeterRow"]
+custom_minimum_size = Vector2(52, 0)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="SensitivityRow" type="HBoxContainer" parent="Scroll/Margin/Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="SensitivityLabel" type="Label" parent="Scroll/Margin/Rows/SensitivityRow"]
+custom_minimum_size = Vector2(170, 0)
+layout_mode = 2
+text = "Open-mic sensitivity"
+
+[node name="SensitivitySlider" type="HSlider" parent="Scroll/Margin/Rows/SensitivityRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+max_value = 1.0
+step = 0.05
+value = 0.6
+
+[node name="SensitivityValue" type="Label" parent="Scroll/Margin/Rows/SensitivityRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(52, 0)
+layout_mode = 2
+text = "60%"
+horizontal_alignment = 2
+
+[node name="MuteCheck" type="CheckButton" parent="Scroll/Margin/Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Until you leave the session; not saved."
+text = "Mute my microphone"
+
+[node name="HearingHeader" type="Label" parent="Scroll/Margin/Rows"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.93, 0.79, 0.45, 1)
+theme_override_font_sizes/font_size = 14
+text = "OTHER PLAYERS"
+
+[node name="VolumeRow" type="HBoxContainer" parent="Scroll/Margin/Rows"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="VolumeLabel" type="Label" parent="Scroll/Margin/Rows/VolumeRow"]
+custom_minimum_size = Vector2(170, 0)
+layout_mode = 2
+text = "Voice volume"
+
+[node name="VoiceVolumeSlider" type="HSlider" parent="Scroll/Margin/Rows/VolumeRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+max_value = 1.0
+step = 0.05
+value = 1.0
+
+[node name="VoiceVolumeValue" type="Label" parent="Scroll/Margin/Rows/VolumeRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(52, 0)
+layout_mode = 2
+text = "100%"
+horizontal_alignment = 2
+
+[node name="Players" type="VBoxContainer" parent="Scroll/Margin/Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="NoPlayers" type="Label" parent="Scroll/Margin/Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.79, 0.69, 0.53, 1)
+theme_override_font_sizes/font_size = 14
+text = "Nobody else is here yet."
+
+[node name="BackButton" type="Button" parent="."]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Back"

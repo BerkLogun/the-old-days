@@ -1,0 +1,18 @@
+; TwoVoIP v7.0.2 (https://github.com/goatchurchprime/two-voip-godot-4, MIT).
+; Vendored for The Old Days with only the client platforms it ships to
+; (Windows x86_64, macOS universal); see addons/twovoip/README.md.
+; The Linux ARM64 dedicated server export excludes addons/twovoip/ entirely:
+; it forwards voice packets as opaque bytes and never decodes them.
+
+[configuration]
+
+entry_symbol = "two_voip_library_init"
+compatibility_minimum = "4.6.0"
+reloadable = false
+
+[libraries]
+
+macos = "libs/libtwovoip.macos.template_debug.universal.framework"
+windows.x86_64 = "libs/libtwovoip.windows.template_debug.x86_64.dll"
+macos.template_release = "libs/libtwovoip.macos.template_release.universal.framework"
+windows.template_release.x86_64 = "libs/libtwovoip.windows.template_release.x86_64.dll"

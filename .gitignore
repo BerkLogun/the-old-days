@@ -13,3 +13,4 @@ export_presets.cfg.bak
 # Blender backups
 *.blend1
 __pycache__/
+.claude/

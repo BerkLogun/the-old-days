@@ -15,7 +15,8 @@ extends Node
 ##   physics drop to [code]idle-fps[/code], so an idle server costs next to nothing
 ##   but still answers new connections within a frame or two.
 ## - A one-line summary every [code]metrics-interval[/code] seconds (players, frame
-##   time, memory, traffic), instead of per-event or per-frame logging.
+##   time, memory, traffic, voice routing), instead of per-event or per-frame
+##   logging.
 ## - Graceful stop. Godot can't catch SIGTERM, so a container entrypoint creates
 ##   [code]stop-file[/code] when asked to stop; the server checks for it once a second,
 ##   then emits [signal stop_requested] (Main closes the session, which tells
@@ -32,6 +33,10 @@ const OPTIONS := {
 	"metrics-interval": ["OLDDAYS_METRICS_INTERVAL", 60.0],
 	"idle-fps": ["OLDDAYS_IDLE_FPS", 10],
 	"stop-file": ["OLDDAYS_STOP_FILE", ""],
+	# Voice chat hearing distance in metres (VoiceService.set_hearing_distance,
+	# VoiceConfig.MIN/MAX_HEARING_DISTANCE): the server forwards voice only
+	# this far (plus VoiceConfig.ROUTE_MARGIN); clients are told and fade by it.
+	"voice-range": ["OLDDAYS_VOICE_RANGE", VoiceConfig.MAX_DISTANCE],
 }
 const STOP_CHECK_SECONDS := 1.0
 
@@ -52,6 +57,8 @@ var _worst_samples := 0
 var _last_cpu_seconds := -1.0
 ## Movement counters at the last metrics line (they only grow).
 var _last_movement := {"snapshot_bytes": 0, "input_bytes": 0, "snapshots": 0, "batches": 0}
+## Voice counters (VoiceService.get_stats) at the last metrics line.
+var _last_voice := {}
 
 
 ## True if this process should run as a dedicated server.
@@ -105,6 +112,10 @@ static func config_from(options: Dictionary, environment: Dictionary) -> Diction
 		return {"error": "idle-fps must be at least 1."}
 	if result["metrics-interval"] < 0.0:
 		return {"error": "metrics-interval can't be negative."}
+	if not is_finite(result["voice-range"]) or result["voice-range"] < VoiceConfig.MIN_HEARING_DISTANCE \
+			or result["voice-range"] > VoiceConfig.MAX_HEARING_DISTANCE:
+		return {"error": "voice-range must be %s-%s metres, got %s." % [VoiceConfig.MIN_HEARING_DISTANCE,
+				VoiceConfig.MAX_HEARING_DISTANCE, result["voice-range"]]}
 	if String(result.bind).is_empty():
 		result.bind = "*"
 	return result
@@ -124,6 +135,9 @@ func start(settings: Dictionary) -> Error:
 	Network.player_joined.connect(_on_players_changed.unbind(2))
 	Network.player_left.connect(_on_players_changed.unbind(1))
 	_on_players_changed()
+	# The World (and its Voice node) is loaded after this returns, and again
+	# whenever Main reloads it: set the hearing distance as each one appears.
+	get_tree().node_added.connect(_on_node_added)
 	if not stop_file.is_empty():
 		_add_timer(STOP_CHECK_SECONDS, _check_stop_file)
 	if config["metrics-interval"] > 0.0:
@@ -131,10 +145,17 @@ func start(settings: Dictionary) -> Error:
 		_add_timer(1.0, _sample_worst_frame)
 		_metrics_started_ms = Time.get_ticks_msec()
 		_last_cpu_seconds = process_cpu_seconds()
-	_log("started (pid %d): idle %d fps, active %d fps, metrics every %s s, stop file %s" % [
+	_log("started (pid %d): idle %d fps, active %d fps, metrics every %s s, stop file %s, voice range %s m" % [
 			OS.get_process_id(), config["idle-fps"], _physics_rate, config["metrics-interval"],
-			stop_file if not stop_file.is_empty() else "none"])
+			stop_file if not stop_file.is_empty() else "none", config["voice-range"]])
 	return OK
+
+
+func _on_node_added(node: Node) -> void:
+	var voice := node as VoiceService
+	if voice != null:
+		voice.set_hearing_distance(config["voice-range"])
+		_log("voice range %s m" % voice.get_max_distance())
 
 
 func _sample_worst_frame() -> void:
@@ -210,12 +231,31 @@ func _print_metrics() -> void:
 		_last_movement = {"snapshot_bytes": movement.snapshot_bytes_sent,
 				"input_bytes": movement.input_bytes_received, "snapshots": movement.snapshots_sent,
 				"batches": movement.batches_received}
+	var voice := _voice()
+	if voice != null:
+		# Voice payload in (from speakers) and out (to listeners), per second,
+		# and the packets refused since the last line (rate, unknown sender,
+		# malformed).
+		var stats := voice.get_stats()
+		var last := _last_voice
+		if last.is_empty() or stats.received < last.received:  # first line, or a new World
+			last = {"received": 0, "bytes_received": 0, "forwarded": 0, "bytes_forwarded": 0, "refused": 0}
+		line += " voice_in_pps=%.1f voice_in_Bps=%d voice_out_pps=%.1f voice_out_Bps=%d voice_refused=%d" % [
+			(stats.received - last.received) / seconds, (stats.bytes_received - last.bytes_received) / seconds,
+			(stats.forwarded - last.forwarded) / seconds, (stats.bytes_forwarded - last.bytes_forwarded) / seconds,
+			stats.refused - last.refused]
+		_last_voice = stats
 	_log(line)
 
 
 func _movement() -> MovementReplicator:
 	var world := get_tree().get_first_node_in_group(World.GROUP) as World
 	return world.get_movement() if world != null else null
+
+
+func _voice() -> VoiceService:
+	var world := get_tree().get_first_node_in_group(World.GROUP) as World
+	return world.get_voice() if world != null else null
 
 
 ## CPU time this process has used (user + system, all threads), in seconds,

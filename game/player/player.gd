@@ -57,6 +57,12 @@ const SHIRT_COLORS: Array[Color] = [
 	Color(0.6, 0.48, 0.22), Color(0.42, 0.3, 0.5), Color(0.22, 0.45, 0.5),
 ]
 
+## Size of one pixel of the voice icon (metres): about the height of the
+## name plate's letters.
+const VOICE_ICON_PIXEL_SIZE := 0.012
+## Space between the name and the voice icon (metres).
+const VOICE_ICON_GAP := 0.04
+
 ## Inputs a client sends per second (each batch repeats the last few inputs).
 const INPUT_SEND_HZ := 30
 ## Each batch carries this many of the newest inputs: losing two batches in a
@@ -105,6 +111,9 @@ var _confirmed := {}
 ## Client, local player: how far the camera is drawn from the body after a
 ## correction (eases to zero).
 var _correction_offset := Vector3.ZERO
+## Remote players: the microphone icon beside the name plate while they are
+## heard talking (made on first use, see [method set_voice_indicator]).
+var _voice_icon: Sprite3D
 ## Remote players: local time (seconds) their position was last updated for.
 ## Lets diagnostics measure motion against the moment it was actually sampled.
 var remote_sample_time := 0.0
@@ -246,6 +255,41 @@ func get_visual_position() -> Vector3:
 	if is_physics_processing() and is_inside_tree():
 		return get_global_transform_interpolated().origin
 	return global_position
+
+
+## Someone else's player: where their voice comes from. A VoiceSpeaker
+## hangs here, so the sound follows the drawn body (on the listen host that
+## is the top-level VisualRoot, not the simulated body). The mouth marker of
+## the model, or a point at mouth height if the model has none. Null for the
+## local player (nobody hears themselves) and on a dedicated server.
+func get_voice_anchor() -> Node3D:
+	if _is_local or _visual_root == null:
+		return null
+	if is_instance_valid(_visual_root.mouth):
+		return _visual_root.mouth
+	var anchor := _visual_root.get_node_or_null(^"VoiceAnchor") as Node3D
+	if anchor == null:
+		anchor = Marker3D.new()
+		anchor.name = "VoiceAnchor"
+		anchor.position = Vector3.UP * VoiceConfig.MOUTH_HEIGHT
+		_visual_root.add_child(anchor)
+	return anchor
+
+
+## Someone else's player: shows or hides the small microphone beside the
+## name plate (VoiceClient: while their voice is heard here). It is a child
+## of the plate, so it follows it wherever the plate is drawn.
+func set_voice_indicator(on: bool) -> void:
+	if _is_local or _name_plate == null:
+		return
+	if on and _voice_icon == null:
+		_voice_icon = _make_voice_icon()
+	if _voice_icon != null:
+		_voice_icon.visible = on
+
+
+func is_voice_indicator_shown() -> bool:
+	return _voice_icon != null and _voice_icon.visible
 
 
 ## Server: inputs that arrived for this player (from its owner only; the
@@ -472,6 +516,27 @@ func _strip_presentation() -> void:
 		node.free()
 	_visual_root = null
 	_name_plate = null
+
+
+## The microphone icon, billboarded like the plate and drawn just right of
+## its text (Sprite3D.offset is in the billboard's plane, so "right" is
+## right on screen from any side).
+func _make_voice_icon() -> Sprite3D:
+	var icon := Sprite3D.new()
+	icon.name = "VoiceIcon"
+	icon.texture = VoiceMicIcon.get_texture()
+	icon.pixel_size = VOICE_ICON_PIXEL_SIZE
+	icon.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	icon.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	icon.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+	icon.shaded = false
+	var font := _name_plate.font if _name_plate.font != null else ThemeDB.fallback_font
+	var text_width := font.get_string_size(_name_plate.text, HORIZONTAL_ALIGNMENT_LEFT, -1,
+			_name_plate.font_size).x + _name_plate.outline_size
+	var half_text := text_width * 0.5 * _name_plate.pixel_size
+	icon.offset.x = (half_text + VOICE_ICON_GAP) / icon.pixel_size + icon.texture.get_width() * 0.5
+	_name_plate.add_child(icon)
+	return icon
 
 
 func _apply_shirt_color() -> void:

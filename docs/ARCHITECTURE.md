@@ -157,7 +157,8 @@ in `game/world/afternoon_environment.tres`.
 
 ## Audio
 
-There are no sounds yet; the structure is ready for them.
+The only sounds so far are players' voices (proximity voice chat,
+docs/VOICE.md); the structure is ready for the rest.
 
 - **Buses** (`game/audio/bus_layout.tres`, names in `AudioBuses`):
   `Master` ← `World` (footsteps, lighter, cans, doors, engines), `Voice`
@@ -172,10 +173,11 @@ There are no sounds yet; the structure is ready for them.
   any audio networking.
 - Positional sounds are `AudioStreamPlayer3D` nodes placed under the thing
   that makes them (on markers where there is one), on the `World` bus.
-- **Voice chat later:** a per-player `AudioStreamPlayer3D` on the `Voice` bus
-  at the character's `Mouth` socket (already used for breathed-out smoke), fed by a
-  capture stream sent over its own unreliable channel. It needs no change to
-  the player controller or to the session code beyond that channel.
+- **Voice chat:** a `VoiceSpeaker` (`AudioStreamPlayer3D`) per remote player
+  on the `Voice` bus at the character's `Mouth` socket (also used for
+  breathed-out smoke), fed with Opus packets that the server routes to the
+  players in range over their own unreliable ENet channel (`World/Voice`).
+  No change to the player controller or the session code; see docs/VOICE.md.
 - Sound files will go in `assets/audio/<category>/`.
 
 ## Chat

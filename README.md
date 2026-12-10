@@ -56,6 +56,11 @@ port forwarding, CGNAT and the Tailscale / ZeroTier route.
   behind it): mouse sensitivity, volume, Resume, Leave (the host: Close session), Quit.
   Settings are saved in `user://settings.cfg`. Hints show the keys from the InputMap,
   so rebinding later needs no code changes.
+- Proximity voice chat: hold V to talk (or switch to open mic); nearby players hear you
+  from where you stand, quieter with distance, not at all beyond 20 m. Esc → Voice chat...
+  sets the mode and key, microphone, input level (with a live meter), voice volume and
+  per-player mute/volume; `/mute name`, `/unmute name`, `/voice` in chat. The top-right
+  corner shows the mic state. Details: docs/VOICE.md.
 
   ![The Esc menu over the street](docs/screenshots/12_pause_menu.png)
 
@@ -117,7 +122,15 @@ port forwarding, CGNAT and the Tailscale / ZeroTier route.
 # Multi-instance connection test (5 real processes, about a minute)
 tests/run_multiplayer_test.sh
 
-# The whole suite: the local test and the six network tests here (about 5 minutes)
+# Voice chat over real connections: routing by distance, forgery, floods, leavers
+# (listen + dedicated; IMPAIR=..., SERVER_BINARY=... modes), about a minute
+tests/run_voice_test.sh
+
+# Voice chat end to end: each process's real VoiceClient with a synthetic microphone,
+# push-to-talk, open mic, mutes, 3D playback (SOAK=180 adds a memory soak), about 2 minutes
+tests/run_voice_e2e_test.sh
+
+# The whole suite: the local test and every network test here (about 9 minutes)
 tests/run_all.sh
 
 # Movement / animation sync test (3 real processes, about 20 s)
@@ -193,6 +206,8 @@ tools/export_server.sh            # build/server/olddays-server.arm64 (Linux ARM
 - Bandwidth: measured ~13.7 KB/s up and ~12.3 KB/s down at a listen host with 4 players
   walking and smoking (ENet's own counters, 2026-12-08; the older "7 KB/s" was averaged
   over a run that was mostly waiting). Dedicated server figures: docs/DEDICATED_SERVER.md.
+- Voice chat uses the same connection and port (its own ENet channel); each talker costs
+  ~3 KB/s up, and each listener in range ~3 KB/s down (docs/VOICE.md).
 - Join addresses may be IPv4, IPv6 or host names (ENet resolves them). IPv6 play over
   the internet would avoid CGNAT, but is untested.
 - ENet code lives only in the "Transport" section of `game/network/network.gd`,
@@ -237,9 +252,11 @@ does, e.g. "Pick up the beer"), `interaction_check(player)` ("" or why not) and
 | `game/items/<item>/` | One folder per item: definition (`.tres` + script), model scene + script; cigarette (and breathed-out smoke), beer, lighter |
 | `game/interaction/` | `Interactable` (area on a world object), `InteractionService` (in the World: host-side checks), `Interactor` (local: aiming, prompt, `E`); `InteractionController` (local item keys and their hints) |
 | `game/world/` | The level (`world.tscn`); `ApartmentBlock` and `KitRow` (buildings and rows of street pieces from kit modules, merged by `KitAssembly`); `GreyboxBlock` |
+| `game/voice/` | Proximity voice chat: `VoiceService` (in the World: server routing by distance, RPCs; all a dedicated server has), `VoiceClient` (clients and the listen host: microphone, mute, per-player volume, chat commands), `VoiceCapture` (mic → Opus), `VoiceSpeaker` (one 3D voice per remote player, jitter buffer), `VoiceConfig` (every tunable), `VoicePacket` (wire format); see docs/VOICE.md |
+| `addons/twovoip/` | TwoVoIP 7.0.2 GDExtension (Opus codec, MIT), macOS and Windows libraries only; left out of the server build |
 | `game/chat/` | Text chat and slash commands: `ChatService` (in the World: dispatcher, server checks, RPCs), `ChatCommandRegistry` + `ChatCommand` (add a command without touching the chat), `ChatMessage`, `ChatBox` (UI); see docs/CHAT.md |
 | `game/ui/` | Host / Join menu and Esc menu (UI only, emit signals), in-game HUD (follows the local player), shared `menu_theme.tres` |
-| `game/audio/` | Audio bus layout (`Master` ← World, Voice, Music, Ambience, UI) and `AudioBuses` names; no sounds yet |
+| `game/audio/` | Audio bus layout (`Master` ← World, Voice, Music, Ambience, UI) and `AudioBuses` names; voices play on `Voice` |
 | `shaders/` | `retro_world` (level surfaces), `retro_model` (UV-mapped models), `retro.gdshaderinc` (shared: vertex snap), `retro_screen` (dither / colour depth) |
 | `assets/source/` | Blender sources (`blender/<category>/`) and pipeline scripts; ignored by Godot |
 | `assets/models/` | Exported `.glb` models |
