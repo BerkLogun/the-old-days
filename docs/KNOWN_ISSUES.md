@@ -5,6 +5,27 @@ will be dealt with, or why it is accepted.
 
 ## Open
 
+- **0.5.0 and 0.6.0 can't play together, and the VPS still runs 0.5.0.**
+  0.6.0 added the network protocol number to the join handshake (protocol 2;
+  0.5.0 counts as 1). Until the server is redeployed with a 0.6.0 image,
+  0.6.0 players are refused by it with 0.5.0's message ("Version mismatch:
+  host has 0.5.0, you have 0.6.0+proto.2."), which doesn't say who has to
+  update. Publish the 0.6.0 client release and redeploy the server together
+  (docs/DEDICATED_SERVER.md, "Same protocol everywhere"). From 0.6.0 on the
+  messages say which side is behind.
+- **Bumping `PROTOCOL_VERSION` is a manual decision.** Nothing detects that a
+  change touched an RPC, a replicated node or a packet format; forget the
+  bump and old and new builds join each other and then misbehave (Godot drops
+  RPCs whose node checksum differs, with errors in the log only). The list of
+  what needs a bump is in docs/NETWORKING.md, "Versions".
+- **The RPCs of `network.gd` are frozen.** Adding, removing or renaming one,
+  or changing its arguments, makes older clients time out ("Lost connection to
+  the host.") instead of being told to update. New session messages go on
+  another node.
+- **A server can't tell which game versions it works with, only the
+  protocol.** The game version a client reports is logged and not checked
+  (it is the client's own claim). A fix that changes behaviour without
+  changing the protocol is not enforced on anyone.
 - **Server upload grows with the square of the player count.** Every player
   gets every other moving player in each snapshot (14 bytes each, 20 a
   second): 7.4 KB/s at 4 players, 311 KB/s at 32 (measured on the VPS, Phase

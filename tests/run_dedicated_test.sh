@@ -75,8 +75,13 @@ ALICE_ID=$(id_of Alice); BOB_ID=$(id_of Bob); CEM_ID=$(id_of Cem)
 echo "Server"
 grep -q "^\[Network server 1\] dedicated server on \*:$PORT, up to 4 players" "$LOGS/Server.log"
 check $? "started as a dedicated server"
-[ "$(grep -c '^\[Network server 1\] player [0-9]* joined as' "$LOGS/Server.log")" -eq 4 ]
-check $? "four players joined"
+VERSION=$(sed -n 's/^config\/version="\(.*\)"/\1/p' "$PROJECT/project.godot")
+PROTOCOL=$(sed -n 's/^const PROTOCOL_VERSION := \([0-9]*\)$/\1/p' "$PROJECT/game/network/network.gd")
+grep -q "^\[Network server 1\] dedicated server on .*, version $VERSION, protocol $PROTOCOL\$" "$LOGS/Server.log" \
+	&& [ -n "$VERSION" ] && [ -n "$PROTOCOL" ]
+check $? "its start line says version $VERSION, protocol $PROTOCOL"
+[ "$(grep -c "^\[Network server 1\] player [0-9]* joined as \".*\" ([0-9]/4), game version $VERSION\$" "$LOGS/Server.log")" -eq 4 ]
+check $? "four players joined, each logged with game version $VERSION"
 grep -q "^\[Server\] active: 60 fps" "$LOGS/Server.log"; check $? "went from idle to active pacing"
 grep -q "^\[Server\] players=4 " "$LOGS/Server.log"; check $? "metrics line with 4 players"
 for observer in Server Alice Bob Cem Late; do

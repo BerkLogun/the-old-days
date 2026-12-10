@@ -1,0 +1,29 @@
+; Engine configuration file.
+; The launcher for The Old Days: a separate project from the game (../).
+
+config_version=5
+
+[application]
+
+config/name="The Old Days Launcher"
+config/description="Installs, updates and starts The Old Days."
+config/version="1.0.0"
+run/main_scene="res://ui/launcher.tscn"
+config/features=PackedStringArray("4.7", "GL Compatibility")
+config/icon="res://icon.svg"
+run/flush_stdout_on_print=true
+run/low_processor_mode=true
+
+[display]
+
+window/size/viewport_width=760
+window/size/viewport_height=520
+window/size/resizable=false
+window/stretch/mode="canvas_items"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/canvas_textures/default_texture_filter=0
+textures/vram_compression/import_etc2_astc=true

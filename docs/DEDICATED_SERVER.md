@@ -23,7 +23,7 @@ tools/export_server.sh                       # build/server/olddays-server.arm64
 # The container image (from that export), and the same pushed for the VPS
 tools/build_server_image.sh                  # olddays-server:<version>
 tools/build_server_image.sh --push           # ghcr.io/berklogun/olddays-server
-docker run -p 7777:7777/udp olddays-server:0.5.0
+docker run -p 7777:7777/udp olddays-server:0.6.0
 ```
 
 Clients join it like any host: Join, the server's address, port 7777.
@@ -98,10 +98,38 @@ The metrics line (one per `--metrics-interval`, 4 players walking and smoking, t
 | `*_payload_Bps`, `snapshots_ps`, `batches_ps` | the movement messages alone (see NETWORKING.md) |
 | `voice_in_pps`, `voice_in_Bps`, `voice_out_pps`, `voice_out_Bps`, `voice_refused` | voice packets and payload from speakers / to listeners, and packets refused since the last line (rate limit, unknown sender, malformed); see docs/VOICE.md |
 
-## Same build everywhere
+## Same protocol everywhere
 
-Clients and server must have the same `config/version` (the server refuses
-others, saying both versions) and the same scene tree: replication finds nodes
+Clients and server must have the same network protocol
+(`const PROTOCOL_VERSION` in `game/network/network.gd`; see
+[NETWORKING.md](NETWORKING.md), "Versions"). Their game versions may differ:
+the server logs each client's and never compares it. The first log line says
+what the server is:
+
+```
+[Network server 1] dedicated server on *:7777, up to 4 players, version 0.6.0, protocol 2
+[Network server 1] player 1218257481 joined as "Ali" (1/4), game version 0.6.1
+[Network server 1] rejecting peer 1992988357 (game version 0.5.0): This server needs a newer game (network protocol 2, yours 1). Please update with the launcher.
+```
+
+**The launcher never updates the server.** Players get the game from the
+launcher (docs/UPDATE_SYSTEM.md); the server is still built and deployed by
+hand (`tools/export_server.sh`, `tools/build_server_image.sh`, "Deployment"
+below). So:
+
+- A client release with the **same protocol** needs nothing here; the server
+  can stay on its older game version (it only misses server-side fixes).
+- A client release that **bumps the protocol** must go out together with the
+  server: build and push the image first, then publish the client release and
+  redeploy the server within the same few minutes. In between, players who
+  already updated are told "This server is out of date ... The host needs to
+  update", and players who haven't are told to update once the server is
+  redeployed. Nobody can play across the bump.
+- 0.5.0 → 0.6.0 is such a release (protocol 1 → 2). A 0.5.0 server answers a
+  0.6.0 client with its old message, "Version mismatch: host has 0.5.0, you
+  have 0.6.0+proto.2."
+
+Both ends also need the same scene tree: replication finds nodes
 by path. The test probes (`tests/social_probe.tscn`, `tests/sync_probe.tscn`)
 therefore put the game's Main at `/root/Main`, as `main.tscn` does, so probe
 clients can talk to the exported server.
@@ -204,8 +232,8 @@ ENet compression, both ends (`--compression=`, benchmarking only), walking:
 | FastLZ / zlib / Zstandard | 7.6 KB/s (0-1 %) | 4.8-4.9 KB/s | 7.2-7.8 % |
 
 Kept off. The packets are small and already compact, so the dictionary
-coders find nothing; the range coder saves 0.7 KB/s, and costs the "wrong
-version" message: compression must match on both ends before the version
+coders find nothing; the range coder saves 0.7 KB/s, and costs the "please
+update" message: compression must match on both ends before the protocol
 check can even be read, so an older client would just time out.
 
 CPU figures on this Mac vary by +-1.5 points between identical runs (the
@@ -285,7 +313,11 @@ nothing is built on the VPS.
     starts the new one. The server was unreachable for about 8 s.
 - **Updating:** commit, then `tools/build_server_image.sh --push`, set the
   printed `<version>-<commit>` tag in Coolify (Configuration → Build & deploy
-  → Tag) and press Redeploy. Clients must have the same `config/version`.
+  → Tag) and press Redeploy. Clients must have the same network protocol
+  ("Same protocol everywhere" above): when a release bumps it, redeploy at
+  the moment the client release is published. The VPS still runs 0.5.0
+  (protocol 1), which refuses 0.6.0 clients: it has to be redeployed with a
+  0.6.0 image when 0.6.0 is published.
 - **Logs:** Coolify → olddays-server → Runtime Logs, or on the VPS
   `sudo docker logs <container>`; Docker rotates them (10 MB x 3).
 

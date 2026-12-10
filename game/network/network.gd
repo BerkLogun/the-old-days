@@ -7,7 +7,8 @@ extends Node
 ## that plays no character ([method host_dedicated]); everything else in the
 ## game asks [method is_host] / [code]multiplayer.is_server()[/code] and works the same
 ## for both. Clients ask to join
-## with their name and game version; the host validates the request and is the
+## with their name and a handshake string (game version + network protocol,
+## see [constant PROTOCOL_VERSION]); the host validates the request and is the
 ## only one that adds or removes roster entries and tells everyone else.
 ##
 ## Peer ids always come from the transport ([method MultiplayerAPI.get_remote_sender_id]),
@@ -21,7 +22,8 @@ extends Node
 ##   client                         host
 ##   join() -> ENet connect   --->  peer_connected (pending, register timeout starts)
 ##   connected_to_server
-##   _request_join(name, ver) --->  validate -> roster add
+##   _request_join(name, "0.6.0+proto.2")
+##                            --->  same protocol? free slot? -> roster add
 ##                            <---  _accept_join(roster)        (to the new client)
 ##                            <---  _add_roster_entry(id, name) (to everyone else)
 ##   session_started                player_joined -> PlayerSpawner spawns the player
@@ -39,6 +41,23 @@ signal transport_closed
 
 enum State { OFFLINE, HOSTING, CONNECTING, CONNECTED }
 
+## Network protocol version: peers can play together only if theirs are
+## equal. The game version (project.godot config/version) is not compared, so
+## a patch release that leaves this alone still plays with the release before.
+## Bump it in any change after which old and new peers cannot play together:
+## an @rpc function added, removed, renamed or given other arguments (in any
+## script), the replicated scene tree (node names/paths, spawners,
+## synchronizer properties), or a packet format (movement, voice, item state).
+## The server must then be redeployed when the client release is published
+## (docs/DEDICATED_SERVER.md). 1 was every release up to 0.5.0 (no protocol
+## in the handshake). The release tooling reads this line; keep its form.
+const PROTOCOL_VERSION := 2
+## What a handshake without a protocol means: a 0.5.0 or older client.
+const LEGACY_PROTOCOL := 1
+## Between game version and protocol in the handshake: "0.6.0+proto.2".
+const HANDSHAKE_SEPARATOR := "+proto."
+## Longest game version a client may report (it is written to the log).
+const MAX_LOGGED_VERSION_LENGTH := 32
 ## Players in a listen-server session (the host included).
 const MAX_PLAYERS := 4
 ## Upper limit for a dedicated server's --max-players (its default is 4).
@@ -82,6 +101,9 @@ var state := State.OFFLINE
 var local_player_name := ""
 ## Most players this session accepts (the host counts on a listen server).
 var max_players := MAX_PLAYERS
+## Tests only: sent instead of [method handshake_version] when joining, to
+## play a client of another version (tests/local/test_handshake.gd).
+var handshake_override := ""
 
 var _roster: Dictionary[int, String] = {}
 var _pending_peers: Dictionary[int, bool] = {}
@@ -135,9 +157,60 @@ func is_closing() -> bool:
 	return _closing_peer != null
 
 
-## The version string peers must share; scene trees must match for RPCs.
+## The game version shown to players and in logs (project.godot). Peers need
+## not share it: see [constant PROTOCOL_VERSION].
 static func game_version() -> String:
 	return ProjectSettings.get_setting("application/config/version", "0")
+
+
+## What a client sends when joining: "<game version>+proto.<protocol>".
+## One string, because [method _request_join] must keep its arguments: 0.5.0
+## sends and expects exactly (name, version).
+static func handshake_version() -> String:
+	return "%s%s%d" % [game_version(), HANDSHAKE_SEPARATOR, PROTOCOL_VERSION]
+
+
+## Reads a client's handshake string (untrusted text from the network).
+## Returns {"game_version": String, "protocol": int}.
+## Protocol: the number after "+proto."; LEGACY_PROTOCOL if there is no
+## "+proto." (0.5.0 and older sent the bare game version); 0, which no server
+## has, for anything malformed: a number that is not plain digits from 1 to
+## 999999, or a game version that is longer than MAX_LOGGED_VERSION_LENGTH or
+## has anything but letters, digits and ".-_+" in it.
+## The game version is only for logs, so it comes back cut to that length
+## with every other character as "?": it cannot break or forge a log line.
+static func parse_handshake(text: String) -> Dictionary:
+	var at := text.find(HANDSHAKE_SEPARATOR)
+	var game := text if at < 0 else text.left(at)
+	var protocol := LEGACY_PROTOCOL
+	if at >= 0:
+		var digits := text.substr(at + HANDSHAKE_SEPARATOR.length())
+		protocol = int(digits) if digits.length() <= 6 else 0
+		if protocol < 1 or str(protocol) != digits:
+			protocol = 0
+	var logged := ""
+	for character in game.left(MAX_LOGGED_VERSION_LENGTH):
+		var code := character.unicode_at(0)
+		var plain := (code >= 0x30 and code <= 0x39) or (code >= 0x41 and code <= 0x5A) \
+				or (code >= 0x61 and code <= 0x7A) or character in ".-_+"
+		logged += character if plain else "?"
+	if logged != game:
+		protocol = 0
+	return {"game_version": logged, "protocol": protocol}
+
+
+## Why a client with [param client_protocol] cannot join this machine, as
+## shown in that client's menu; "" if it can.
+static func protocol_reject_reason(client_protocol: int) -> String:
+	if client_protocol == PROTOCOL_VERSION:
+		return ""
+	if client_protocol < 1:
+		return "This server could not read your game's version. Please update with the launcher."
+	if client_protocol < PROTOCOL_VERSION:
+		return "This server needs a newer game (network protocol %d, yours %d). Please update with the launcher." \
+				% [PROTOCOL_VERSION, client_protocol]
+	return "This server is out of date: it needs an older game (network protocol %d, yours %d). The host needs to update." \
+			% [PROTOCOL_VERSION, client_protocol]
 
 
 ## This machine's addresses on local networks (home Wi-Fi / LAN), for telling
@@ -225,7 +298,7 @@ func host(port: int, player_name: String) -> Error:
 	_dedicated = false
 	_roster = {HOST_PEER_ID: player_name}
 	state = State.HOSTING
-	_log("hosting on port %d" % port)
+	_log("hosting on port %d, version %s, protocol %d" % [port, game_version(), PROTOCOL_VERSION])
 	session_started.emit()
 	player_joined.emit(HOST_PEER_ID, player_name)
 	return OK
@@ -247,8 +320,8 @@ func host_dedicated(port: int, player_limit: int, bind_address := "*") -> Error:
 	_dedicated = true
 	_roster.clear()
 	state = State.HOSTING
-	_log("dedicated server on %s:%d, up to %d players, version %s"
-			% [bind_address, port, player_limit, game_version()])
+	_log("dedicated server on %s:%d, up to %d players, version %s, protocol %d"
+			% [bind_address, port, player_limit, game_version(), PROTOCOL_VERSION])
 	session_started.emit()
 	return OK
 
@@ -332,11 +405,16 @@ func _request_join(requested_name: String, version: String) -> void:
 		return  # Already registered, or unknown: ignore duplicates.
 	_pending_peers.erase(peer_id)
 
-	if version != game_version():
-		_reject(peer_id, "Version mismatch: host has %s, you have %s." % [game_version(), version])
+	# Protocol first: a full server still tells an old client to update. The
+	# game version is logged, never compared.
+	var client := parse_handshake(version)
+	var client_game: String = client.game_version
+	var refusal := protocol_reject_reason(client.protocol)
+	if not refusal.is_empty():
+		_reject(peer_id, refusal, client_game)
 		return
 	if _roster.size() >= max_players:
-		_reject(peer_id, "The game is full (%d players)." % max_players)
+		_reject(peer_id, "The game is full (%d players)." % max_players, client_game)
 		return
 	var player_name := sanitize_player_name(requested_name)
 	if player_name.is_empty():
@@ -346,7 +424,8 @@ func _request_join(requested_name: String, version: String) -> void:
 	player_name = unique_player_name(player_name, taken)
 
 	_roster[peer_id] = player_name
-	_log("player %d joined as \"%s\" (%d/%d)" % [peer_id, player_name, _roster.size(), max_players])
+	_log("player %d joined as \"%s\" (%d/%d), game version %s"
+			% [peer_id, player_name, _roster.size(), max_players, client_game])
 	_accept_join.rpc_id(peer_id, _roster)
 	for other_id in multiplayer.get_peers():
 		if other_id != peer_id and _roster.has(other_id):
@@ -354,8 +433,8 @@ func _request_join(requested_name: String, version: String) -> void:
 	player_joined.emit(peer_id, player_name)
 
 
-func _reject(peer_id: int, reason: String) -> void:
-	_log("rejecting peer %d: %s" % [peer_id, reason])
+func _reject(peer_id: int, reason: String, client_game_version: String) -> void:
+	_log("rejecting peer %d (game version %s): %s" % [peer_id, client_game_version, reason])
 	# The client hangs up when it gets this. Hanging up from here instead
 	# would leave it listed as connected but unreachable until it confirms,
 	# and everything sent to it meanwhile fails. Kick it only if it doesn't.
@@ -370,7 +449,8 @@ func _reject(peer_id: int, reason: String) -> void:
 func _on_connected_to_server() -> void:
 	_configure_peer(HOST_PEER_ID)
 	_log("connected, sending join request")
-	_request_join.rpc_id(HOST_PEER_ID, local_player_name, game_version())
+	_request_join.rpc_id(HOST_PEER_ID, local_player_name,
+			handshake_override if not handshake_override.is_empty() else handshake_version())
 
 
 func _on_connection_failed() -> void:
