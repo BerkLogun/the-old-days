@@ -23,7 +23,7 @@ tools/export_server.sh                       # build/server/olddays-server.arm64
 # The container image (from that export), and the same pushed for the VPS
 tools/build_server_image.sh                  # olddays-server:<version>
 tools/build_server_image.sh --push           # ghcr.io/berklogun/olddays-server
-docker run -p 7777:7777/udp olddays-server:0.4.0
+docker run -p 7777:7777/udp olddays-server:0.5.0
 ```
 
 Clients join it like any host: Join, the server's address, port 7777.
@@ -277,8 +277,9 @@ nothing is built on the VPS.
   - Memory limit 256 MB, memory + swap 256 MB; no CPU limit.
   - Restart policy `unless-stopped` (Coolify's default).
   - Environment variables `OLDDAYS_MAX_PLAYERS=4`, `OLDDAYS_METRICS_INTERVAL=60`
-    (the image's defaults, set explicitly). Image `0.4.0-ab59d2f` (text
-    chat) since 2026-12-09; `0.3.0-a963da1` before.
+    (the image's defaults, set explicitly). Image `0.5.0-716344a` (voice
+    chat) since 2026-12-10; `0.4.0-ab59d2f` (text chat) from 2026-12-09,
+    `0.3.0-a963da1` before.
   - With a host port mapped, Coolify can't do rolling updates: a redeploy
     stops the old container (players are told the server closed) and
     starts the new one. The server was unreachable for about 8 s.
