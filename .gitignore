@@ -14,3 +14,7 @@ export_presets.cfg.bak
 *.blend1
 __pycache__/
 .claude/
+
+# Signing keys never go in the repo (the public key is launcher/core/release_key.gd)
+*.pem
+*.key
