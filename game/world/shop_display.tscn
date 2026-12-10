@@ -1,0 +1,41 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://game/items/refill_point.gd" id="1_refill"]
+[ext_resource type="Resource" path="res://game/items/cigarette/cigarette.tres" id="2_cigarette"]
+[ext_resource type="Resource" path="res://game/items/beer/beer.tres" id="3_beer"]
+[ext_resource type="PackedScene" path="res://assets/models/furniture/Furniture_ShopCrates_01.glb" id="4_crates"]
+[ext_resource type="PackedScene" path="res://game/items/cigarette/cigarette.tscn" id="5_cigarette_model"]
+[ext_resource type="PackedScene" path="res://game/items/beer/beer_can.tscn" id="6_can_model"]
+
+[node name="ShopDisplay" type="Node3D"]
+
+[node name="Crates" parent="." instance=ExtResource("4_crates")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.55, 0, 0.25)
+
+[node name="Cigarettes" type="Node3D" parent="."]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, -0.742, 0.5796, 0.3)
+script = ExtResource("1_refill")
+item = ExtResource("2_cigarette")
+area_size = Vector3(0.2, 0.07, 0.26)
+
+[node name="Beer" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.39, 0.56, 0.37)
+script = ExtResource("1_refill")
+item = ExtResource("3_beer")
+area_size = Vector3(0.32, 0.2, 0.4)
+
+[node name="LooseCigarettes" type="Node3D" parent="."]
+
+[node name="Cigarette1" parent="LooseCigarettes" instance=ExtResource("5_cigarette_model")]
+transform = Transform3D(-0.122, 0, -1.395, 0, 1.4, 0, 1.395, 0, -0.122, -0.736, 0.5796, 0.258)
+
+[node name="Cigarette2" parent="LooseCigarettes" instance=ExtResource("5_cigarette_model")]
+transform = Transform3D(0.09766, 0, -1.397, 0, 1.4, 0, 1.397, 0, 0.09766, -0.747, 0.5796, 0.343)
+
+[node name="Cans" type="Node3D" parent="."]
+
+[node name="Can1" parent="Cans" instance=ExtResource("6_can_model")]
+transform = Transform3D(1.269, 0, 0.5917, 0, 1.4, 0, -0.5917, 0, 1.269, -0.455, 0.56, 0.225)
+
+[node name="Can2" parent="Cans" instance=ExtResource("6_can_model")]
+transform = Transform3D(0.8999, 0, -1.072, 0, 1.4, 0, 1.072, 0, 0.8999, -0.33, 0.56, 0.218)

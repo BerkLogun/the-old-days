@@ -6,8 +6,11 @@
 #
 # Timeline (seconds after the server starts):
 #   0  Server starts with --server, metrics every 5 s and a stop file
-#   2  Alice joins and smokes, drinks, drops and picks up; Bob walks in circles
-#      and sends forged requests for Alice's items; Cem opens a beer and sips
+#   2  Alice joins and smokes, drinks, drops and picks up; Bob walks in circles,
+#      sends forged requests for Alice's items and drinks and smokes some of
+#      his own; Cem opens a beer and sips
+#  ~23 Bob stops, is put at the shop by the server and gets a fresh beer and
+#      cigarette (Cem watches)
 #  24  Late joins (the 4th player)
 #  27  Extra tries to join: must be told the server is full
 #  36  The stop file appears: the server closes the session and exits
@@ -17,6 +20,8 @@
 #   - the server refuses Bob's forged requests
 #   - item state and dropped items are the same on the server and every client
 #   - others see Bob walking (movement relayed through the server)
+#   - shop refill: only Bob's items are fresh again, everyone sees that; only
+#     Bob gets the REFILL events; Cem's own items are untouched
 #   - Extra is refused as "full"; players are told the server closed; the
 #     server exits with code 0 within a few seconds of the stop file
 set -u
@@ -53,8 +58,8 @@ start Server --server --metrics-interval=5 --stop-file="$STOP_FILE" --probe-repo
 SERVER_PID=$LAST_PID
 sleep 2
 start Alice --join=127.0.0.1 --probe-players=3 --probe-smoke --probe-report=30 --quit-after-seconds=40
-start Bob --join=127.0.0.1 --probe-players=3 --probe-wander --probe-spoof=Alice --probe-report=30 --quit-after-seconds=40
-start Cem --join=127.0.0.1 --probe-players=3 --probe-drink --probe-report=30 --quit-after-seconds=40
+start Bob --join=127.0.0.1 --probe-players=3 --probe-wander --probe-spoof=Alice --probe-refill --probe-report=30 --quit-after-seconds=40
+start Cem --join=127.0.0.1 --probe-players=3 --probe-drink --probe-refill-watch=Bob --probe-report=30 --quit-after-seconds=40
 sleep 22
 start Late --join=127.0.0.1 --probe-report=8 --quit-after-seconds=18
 sleep 3
@@ -130,6 +135,11 @@ moved() { # observer, player-id -> metres seen moving
 for observer in Server Alice Cem; do
 	m=$(moved $observer "$BOB_ID"); [ "${m:-0}" -ge 20 ]; check $? "$observer saw Bob walk ${m:-0} m"
 done
+
+echo "Shop refill"
+. "$(dirname "$0")/refill_checks.sh"
+refill_checks Server Cem Bob "Server Alice Bob Cem Late" "Server Alice Cem" \
+	"equipped=beer carried=cigarette(drags_left=10,lit=false) lighter beer(open=true,sips_left=5)"
 
 echo "Full server, stopping"
 grep -q "The game is full (4 players)" "$LOGS/Extra.log"; check $? "Extra was told the server is full"

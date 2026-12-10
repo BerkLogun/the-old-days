@@ -72,6 +72,7 @@ func bind_player(player: Player) -> void:
 	input.looking_changed.connect(_on_looking_changed)
 	controls.hint_changed.connect(_on_item_hint_changed)
 	controls.refused.connect(flash)
+	controls.notified.connect(flash)
 	interactor.prompt_changed.connect(set_prompt)
 	interactor.refused.connect(flash)
 	_item_hint = controls.hint_text()
@@ -146,6 +147,7 @@ func _disconnect(player: Player) -> void:
 	if controls != null and controls.hint_changed.is_connected(_on_item_hint_changed):
 		controls.hint_changed.disconnect(_on_item_hint_changed)
 		controls.refused.disconnect(flash)
+		controls.notified.disconnect(flash)
 	if interactor != null and interactor.prompt_changed.is_connected(set_prompt):
 		interactor.prompt_changed.disconnect(set_prompt)
 		interactor.refused.disconnect(flash)

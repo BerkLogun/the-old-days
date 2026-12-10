@@ -6,8 +6,10 @@
 # Host opens a beer and sips; Alice smokes a whole sequence (take out, light,
 # two drags, flick the butt) then opens, sips and drops a beer and picks it
 # up again; Bob watches
-# and tries to use and drop Alice's items with forged requests; Late joins
-# after everything was dropped (tests/social_probe.gd).
+# and tries to use and drop Alice's items with forged requests, drinks and
+# smokes some of his own, then (20 s) is put at the shop by the host and gets
+# a fresh beer and cigarette while Alice watches; Late joins after everything
+# was dropped (tests/social_probe.gd).
 # Checks:
 #   - every machine sees exactly Alice's and the host's accepted actions, in order
 #   - the host refuses Bob's forged requests and nothing changes
@@ -16,6 +18,8 @@
 #   - everyone (including Late) ends with the same item state for every player
 #   - dropped items exist on every machine at the same spot; Late gets them
 #     already lying there (no falling animation replayed)
+#   - shop refill: only Bob's items are fresh again, everyone sees that; only
+#     Bob gets the REFILL events; Alice's own items are untouched
 set -u
 . "$(dirname "$0")/log_errors.sh"
 
@@ -44,8 +48,8 @@ WATCHDOG=$!
 echo "Logs: $LOGS"
 start Host 34 --host --probe-players=3 --probe-drink
 sleep 2
-start Alice 32 --join=127.0.0.1 --probe-players=3 --probe-smoke
-start Bob 32 --join=127.0.0.1 --probe-players=3 --probe-spoof=Alice
+start Alice 32 --join=127.0.0.1 --probe-players=3 --probe-smoke --probe-refill-watch=Bob
+start Bob 32 --join=127.0.0.1 --probe-players=3 --probe-spoof=Alice --probe-refill
 sleep 22
 start Late 8 --join=127.0.0.1
 for pid in "${PIDS[@]}"; do wait "$pid"; done
@@ -111,6 +115,11 @@ done
 [ "$(grep -c 'fell=true' "$LOGS/Bob.log")" -eq 1 ]; check $? "Bob saw it fall"
 [ "$(grep -c 'fell=false' "$LOGS/Late.log")" -eq 1 ]; check $? "Late got it already on the ground"
 ! grep -q "^\[Interaction\] refused" "$LOGS/Host.log"; check $? "host refused no honest interaction"
+
+echo "Shop refill"
+. "$(dirname "$0")/refill_checks.sh"
+refill_checks Host Alice Bob "Host Alice Bob Late" "Host Alice" \
+	"equipped=none carried=lighter beer(open=true,sips_left=5)"
 
 echo "Errors"
 for name in Host Alice Bob Late; do
