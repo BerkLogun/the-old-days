@@ -5,14 +5,6 @@ will be dealt with, or why it is accepted.
 
 ## Open
 
-- **0.5.0 and 0.6.0 can't play together, and the VPS still runs 0.5.0.**
-  0.6.0 added the network protocol number to the join handshake (protocol 2;
-  0.5.0 counts as 1). Until the server is redeployed with a 0.6.0 image,
-  0.6.0 players are refused by it with 0.5.0's message ("Version mismatch:
-  host has 0.5.0, you have 0.6.0+proto.2."), which doesn't say who has to
-  update. Publish the 0.6.0 client release and redeploy the server together
-  (docs/DEDICATED_SERVER.md, "Same protocol everywhere"). From 0.6.0 on the
-  messages say which side is behind.
 - **Bumping `PROTOCOL_VERSION` is a manual decision.** Nothing detects that a
   change touched an RPC, a replicated node or a packet format; forget the
   bump and old and new builds join each other and then misbehave (Godot drops
@@ -151,13 +143,19 @@ will be dealt with, or why it is accepted.
 - **The screenshot scenes hang on macOS if their window is covered.** macOS
   stops drawing a hidden window, so the frame they wait for never comes. Run
   them with `--always-on-top` (the README does).
-- **No sound yet.** B8 set up the buses and the rule for who plays sounds
+- **No sound effects yet.** Players' voices (proximity voice chat, 0.5.0)
+  are the only sound. B8 set up the buses and the rule for who plays sounds
   (docs/ARCHITECTURE.md); footsteps, the lighter and the can come with the
   first sound pass.
-- **Keys can't be rebound in the game.** Every key is an InputMap action and
-  the hints read their labels from it, so a rebinding screen needs no
-  gameplay changes; there isn't one yet. Only sensitivity and volume are
-  settings.
+- **Only the push-to-talk key can be rebound** (Esc menu, Voice). Every key
+  is an InputMap action and the hints read their labels from it, so a
+  rebinding screen for the rest needs no gameplay changes; there isn't one
+  yet.
+- **A check in `run_voice_test.sh` can fail on timing alone.** "Late got all
+  0 chat messages sent while it was in" fails when the late joiner arrives
+  after the last chat message, because the check also requires at least one
+  message. Seen once in the full run of 2026-12-10 (0.6.1); the test passed
+  on two reruns. The check should skip a player that had nothing to receive.
 - **First-person hands can poke into walls** (from the v0.1 report). A
   second camera for the hands, or pulling them back near walls, would fix it.
 
@@ -202,6 +200,27 @@ will be dealt with, or why it is accepted.
   connecting, Esc still gives up and returns to the main menu.
 
 ## Fixed
+
+- **macOS: the game got no microphone input when started by the launcher
+  (launcher 1.0.0, game 0.6.0).** The launcher starts the game as its child
+  process, so macOS asks for the microphone on the launcher's behalf, and
+  1.0.0 had no microphone usage text or audio-input entitlement: macOS
+  refused without a prompt and the mic test meter stayed still. Launcher
+  1.0.1 has both, and `tools/release/build_launcher.sh` refuses a launcher
+  without them (docs/LAUNCHER_REPORT.md, section 4).
+
+- **macOS: voice stayed silent after allowing the microphone, until a
+  restart (0.6.0).** The input was opened before the player answered the
+  prompt and kept delivering exact zeros after they allowed it. Since 0.6.1
+  `VoiceCapture` reopens an input that has given only exact zeros for 2 s
+  (`VoiceConfig.SILENCE_REOPEN_MS`), backing off like the no-input retry.
+  Not yet seen on a real first-time prompt.
+
+- **0.5.0 and 0.6.0 couldn't play together while the VPS ran 0.5.0.** 0.6.0
+  added the network protocol number to the join handshake (protocol 2; 0.5.0
+  counts as 1). The server was redeployed as 0.6.0 together with the first
+  launcher release (2026-12-10); from 0.6.0 on the refusal messages say
+  which side is behind.
 
 - **"Unable to send packet on channel 0, max channels: 0" when several
   players left at once (Phase 6).** Seen on the VPS over the internet when

@@ -6,7 +6,9 @@ player chooses how the microphone works (push-to-talk or open mic), the world
 decides who can hear them, the server decides who receives the voice, and
 each client decides how it is played (volume, per-player mute).
 
-Status: built and tested on branch `feature/voice-chat` (version 0.5.0).
+Status: shipped in 0.5.0 (PR #8); live on the VPS since 2026-12-10. On macOS
+the microphone needed two fixes after release: launcher 1.0.1 and game 0.6.1
+(docs/KNOWN_ISSUES.md, "Fixed").
 This file is the design, the contract between the parts, and (at the end)
 the report with what was measured and what is still unverified.
 
