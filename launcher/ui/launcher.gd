@@ -21,6 +21,10 @@ var _installer: Installer
 var _downloader := Downloader.new()
 var _manifest: UpdateManifest
 var _online := false
+## Why the server's manifest was refused although the server answered (too
+## new a format, no build for this platform, bad signature); "" otherwise.
+var _service_note := ""
+var _prepared := false
 var _decision := {}
 var _busy := false
 ## What recovery did at startup (e.g. a rollback); shown once.
@@ -40,27 +44,52 @@ func _ready() -> void:
 			_game_arguments.append(argument.trim_prefix("--game:"))
 	add_child(_downloader)
 	_downloader.progress.connect(_view.set_download_progress)
+	_downloader.hashing.connect(func() -> void:
+		if _view.current_state() == LauncherView.State.DOWNLOADING:
+			_show(LauncherView.State.VERIFYING))
 	_view.play_pressed.connect(_play)
 	_view.update_pressed.connect(_update)
-	_view.retry_pressed.connect(_check)
+	_view.retry_pressed.connect(_start)
 	_view.rollback_pressed.connect(_roll_back)
 	_view.get_launcher_pressed.connect(_open_launcher_page)
 	_view.set_launcher_version("Launcher %s  %s" % [LauncherConfig.launcher_version(),
 			LauncherConfig.platform_key()])
 
+	_start()
+
+
+func _exit_tree() -> void:
+	if _prepared:
+		_installer.release_lock()
+
+
+## Claims and repairs the install folder, then checks for an update. Also
+## what Retry does, so a start that failed early is tried again in full.
+func _start() -> void:
+	if _busy:
+		return
+	if _prepared:
+		_check()
+		return
 	if LauncherConfig.platform_key().is_empty():
 		_show(LauncherView.State.UNSUPPORTED_PLATFORM, {"message":
 				"The Old Days runs on Windows (x86_64) and Apple Silicon Macs."})
 		_finish_auto(false)
 		return
 	_installer = Installer.new(LauncherConfig.install_root(), Installer.default_adapter())
-	# Deferred: install() runs on a thread, the view belongs to this one.
-	_installer.phase_changed.connect(_on_install_phase, CONNECT_DEFERRED)
 	var error := _installer.prepare()
-	if not error.is_empty():
-		_show(LauncherView.State.UPDATE_FAILED, {"message": error})
+	if error.is_empty() and not _installer.acquire_lock():
+		_show(LauncherView.State.UPDATE_FAILED, {"title": "The launcher is already open",
+				"message": "Another launcher window is using the install folder. Use that one, or close it and try again."})
 		_finish_auto(false)
 		return
+	if not error.is_empty():
+		_show(LauncherView.State.UPDATE_FAILED, {"title": "Can't use the install folder", "message": error})
+		_finish_auto(false)
+		return
+	_prepared = true
+	# Deferred: install() runs on a thread, the view belongs to this one.
+	_installer.phase_changed.connect(_on_install_phase, CONNECT_DEFERRED)
 	_notes = "\n".join(_installer.recover())
 	if OS.is_debug_build():
 		_installer.fail_at = OS.get_environment("OLDDAYS_FAIL_AT")
@@ -98,6 +127,7 @@ func _load_manifest() -> void:
 	var allow_http := OS.is_debug_build()
 	_manifest = null
 	_online = false
+	_service_note = ""
 	var reason := ""
 	var body := await _downloader.fetch(url, LauncherConfig.MAX_MANIFEST_BYTES)
 	var signature := {"error": body.error, "body": PackedByteArray()}
@@ -110,22 +140,20 @@ func _load_manifest() -> void:
 		reason = loaded.error
 		_manifest = loaded.manifest
 		_online = _manifest != null
+		_service_note = reason
 	var cached := UpdateManifest.load_verified(
 			FileAccess.get_file_as_bytes(cache.path_join("manifest.json")),
 			FileAccess.get_file_as_bytes(cache.path_join("manifest.json.sig")), LauncherConfig.public_key_pem(),
 			LauncherConfig.platform_key(), url, allow_http)
-	var cached_manifest: UpdateManifest = cached.manifest
 	if _manifest == null:
 		print("LAUNCHER manifest unavailable: ", reason)
-		_manifest = cached_manifest
-	elif cached_manifest == null or Semver.compare(_manifest.version, cached_manifest.version) >= 0:
+		_manifest = cached.manifest
+	else:
+		# What the server says now is the authority, also when it is an older
+		# release than the cached one: that is how a bad release is withdrawn.
+		# Installed games are never downgraded either way (UpdatePolicy).
 		_write_file(cache.path_join("manifest.json.sig"), signature.body)
 		_write_file(cache.path_join("manifest.json"), body.body)
-	else:
-		# The server answered with an older release than one already seen.
-		# The newest verified manifest wins, so a replayed old one can't
-		# relax what the newest required.
-		_manifest = cached_manifest
 
 
 func _write_file(path: String, bytes: PackedByteArray) -> void:
@@ -139,7 +167,7 @@ func _write_file(path: String, bytes: PackedByteArray) -> void:
 
 
 ## Works out what the player may do now and shows it.
-func _decide(failure := "") -> void:
+func _decide(failure := "", failure_title := "") -> void:
 	var installed := _installer.installed_version()
 	_decision = UpdatePolicy.decide(installed, LauncherConfig.launcher_version(), _manifest)
 	_view.set_versions(installed, _manifest.version if _manifest != null else "")
@@ -154,6 +182,8 @@ func _decide(failure := "") -> void:
 			"can_rollback": not _installer.previous_version().is_empty()}
 	if not failure.is_empty():
 		info.message = failure
+		if not failure_title.is_empty():
+			info.title = failure_title
 		_show(LauncherView.State.UPDATE_FAILED, info)
 	elif _installer.is_game_running():
 		_decision.can_play = false
@@ -164,6 +194,10 @@ func _decide(failure := "") -> void:
 		_decision.can_update = false
 		if installed.is_empty():
 			info.message = "The game is not installed yet, and installing needs the update service."
+		if not _service_note.is_empty():
+			# The server answered; the problem is what it sent.
+			info.title = "Can't use the update service"
+			info.message = _service_note + "\n" + info.message
 		_show(LauncherView.State.SERVICE_UNAVAILABLE, info)
 	else:
 		_show(_view_state(_decision.status), info)
@@ -251,7 +285,7 @@ func _play() -> void:
 	var error := _installer.launch_game(_game_arguments)
 	_busy = false
 	if not error.is_empty():
-		_decide(error)
+		_decide(error, "Could not start the game")
 		_finish_auto(false)
 		return
 	# The game runs on its own from here; the launcher has nothing left to do.

@@ -26,7 +26,9 @@ with_watchdog() {
 	shift
 	"$@" &
 	local pid=$!
-	( sleep "$limit"; echo "watchdog: still running after ${limit}s, killing" >&2; kill -9 "$pid" 2>/dev/null ) &
+	# Its output goes nowhere: a sleep left holding our stdout would keep a
+	# pipe reading this script open long after the test is done.
+	( sleep "$limit"; kill -9 "$pid" 2>/dev/null ) >/dev/null 2>&1 &
 	local watchdog=$!
 	wait "$pid"
 	local status=$?

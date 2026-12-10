@@ -147,14 +147,19 @@ static func link_escapes(link_path: String, target: String) -> bool:
 	if target.is_empty() or target.begins_with("/"):
 		return true
 	var stack := link_path.get_base_dir().split("/", false)
+	var descended := false
 	for part in target.split("/", false):
 		if part == ".":
 			continue
 		if part == "..":
-			if stack.size() <= 1:
+			# "a/b/.." is only "a" when b is a real directory. If b is itself
+			# a link the result is somewhere else, so going up after going
+			# down is refused outright (framework links never need it).
+			if descended or stack.size() <= 1:
 				return true
 			stack.remove_at(stack.size() - 1)
 		else:
+			descended = true
 			stack.append(part)
 	return false
 

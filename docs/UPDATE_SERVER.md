@@ -265,7 +265,10 @@ fix, or the previous code with a bumped version number). That reaches
 everyone, including players who already took the bad one.
 
 Republishing the previous manifest only stops the bleeding: new installs and
-players who have not updated yet get the previous version again. The old
+players who have not updated yet get the previous version again (the launcher
+takes whatever verified manifest the server has now, also an older one).
+Players who already installed the bad release keep it until a higher version
+is published. The old
 packages are still on the server, so only the manifest changes:
 
 ```sh

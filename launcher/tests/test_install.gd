@@ -173,6 +173,9 @@ func _test_helpers() -> void:
 	check(not MacosAdapter.link_escapes("TheOldDays.app/Contents/Frameworks/A/Current", "Versions/A")
 			and not MacosAdapter.link_escapes("TheOldDays.app/Contents/Frameworks/A/Lib", "../B/Lib"),
 			"symlinks that stay in the bundle are accepted")
+	check(MacosAdapter.link_escapes("TheOldDays.app/l1", "A/B/C/D/l2/../../../..")
+			and MacosAdapter.link_escapes("TheOldDays.app/A/B/link", "C/../../../.."),
+			"a link target that goes up after going down is refused (it could pass through another link)")
 	check(MacosAdapter.link_escapes("TheOldDays.app/link", "/etc/hosts")
 			and MacosAdapter.link_escapes("TheOldDays.app/link", "../outside")
 			and MacosAdapter.link_escapes("TheOldDays.app/a/link", "../../outside")
@@ -369,9 +372,28 @@ func _test_prepare_and_disk_space() -> void:
 	check(installer.recover().is_empty() and not DirAccess.dir_exists_absolute(root),
 			"recover() on a root that does not exist does nothing and creates nothing")
 	check(installer.prepare().is_empty(), "prepare() creates the root")
-	check(_tree(root) == PackedStringArray(["cache/", "downloads/", "staging/", "versions/"]),
-			"the root has versions/, staging/, downloads/, cache/ and nothing else", str(_tree(root)))
+	check(_tree(root) == PackedStringArray([".olddays-install", "cache/", "downloads/", "staging/", "versions/"]),
+			"the root has its marker, versions/, staging/, downloads/, cache/ and nothing else", str(_tree(root)))
 	check(installer.prepare().is_empty(), "prepare() again is fine")
+	# A folder that already holds someone's files is never adopted: recover()
+	# would empty its "downloads" and prune its "versions".
+	var foreign := _new_root()
+	_write(foreign.path_join("Downloads/precious.txt"), "mine".to_utf8_buffer())
+	_write(foreign.path_join("versions/MyStuff/file.txt"), "mine".to_utf8_buffer())
+	var foreign_installer := Installer.new(foreign, WindowsAdapter.new())
+	check(foreign_installer.prepare().contains("already holds other files"),
+			"prepare() refuses a folder that already holds other files")
+	check(FileAccess.file_exists(foreign.path_join("Downloads/precious.txt"))
+			and FileAccess.file_exists(foreign.path_join("versions/MyStuff/file.txt"))
+			and not DirAccess.dir_exists_absolute(foreign.path_join("staging")),
+			"... and leaves it exactly as it was")
+	check(installer.acquire_lock() and installer.acquire_lock(), "the launcher lock: taken, and taken again by the same process")
+	_write(root.path_join("launcher.lock"), "1".to_utf8_buffer())
+	check(not installer.acquire_lock(), "... refused while another live process (pid 1) holds it")
+	_write(root.path_join("launcher.lock"), "2147483600".to_utf8_buffer())
+	check(installer.acquire_lock(), "... taken over from a holder that no longer runs")
+	installer.release_lock()
+	check(not FileAccess.file_exists(root.path_join("launcher.lock")), "... and released")
 	check(installer.installed_version() == "" and installer.previous_version() == "" and not installer.is_game_running()
 			and installer.recover().is_empty(), "a fresh root: nothing installed, nothing running, nothing to recover")
 	check(installer.launch_game() == "The game is not installed.", "launch_game() with nothing installed says so")
@@ -968,7 +990,8 @@ func _finish_scenario(root: String) -> void:
 	var base := root.get_base_dir()
 	check(_fingerprint(base, root) == _player_data[root],
 			"player data next to the root (%d files, a look-alike directory) is untouched" % _player_data[root].size())
-	var allowed: Array[String] = ["versions", "staging", "downloads", "cache", "current.json", "state.json", "run.json"]
+	var allowed: Array[String] = [".olddays-install", "launcher.lock", "versions", "staging", "downloads", "cache",
+			"current.json", "state.json", "run.json"]
 	var stray := PackedStringArray()
 	for entry in _tree(root, 1):
 		if not entry.trim_suffix("/") in allowed:

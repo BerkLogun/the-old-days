@@ -190,6 +190,7 @@ func _ready() -> void:
 ##                           SERVICE_UNAVAILABLE, LAUNCHER_OUTDATED: default false)
 ##   "can_rollback": bool    show the rollback button (never while working)
 ##   "detail": String        small technical line (e.g. the current install phase)
+##   "title": String         replaces the state's title (e.g. a failure that is not an update)
 ##   "can_update": bool      UPDATE_FAILED only: also offer the update button
 ##   "update_label": String  other text for the update button (e.g. TEXT_REPAIR)
 func show_state(state: State, info: Dictionary = {}) -> void:
@@ -269,7 +270,7 @@ static func format_progress(received: int, total: int) -> String:
 # --- Refreshing ---------------------------------------------------------------
 
 func _refresh_state() -> void:
-	_status_title.text = TEXT_TITLES[_state]
+	_status_title.text = str(_info.get("title", TEXT_TITLES[_state]))
 	_status_title.add_theme_color_override(&"font_color", _title_color())
 	var message := str(_info.get("message", ""))
 	if message.is_empty():

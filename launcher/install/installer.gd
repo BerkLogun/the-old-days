@@ -60,6 +60,9 @@ enum Source {
 const CURRENT_FILE := "current.json"
 const STATE_FILE := "state.json"
 const RUN_FILE := "run.json"
+const LOCK_FILE := "launcher.lock"
+## Marks a folder as an install root this launcher created.
+const MARKER_FILE := ".olddays-install"
 const PHASE_IDLE := "idle"
 const PHASE_DOWNLOADING := "downloading"
 const PHASE_VERIFIED := "verified"
@@ -112,6 +115,15 @@ func prepare() -> String:
 	if not _root.is_absolute_path() or _root.get_base_dir() == _root:
 		return "\"%s\" is not a usable install folder. %s" % [_root, hint]
 	var failure := "Cannot create or write to the install folder \"%s\". %s" % [_root, hint]
+	# The launcher empties and prunes folders under its root, so the root must
+	# be its own: never adopt a folder that already holds something else (an
+	# override pointing at a home folder would otherwise lose "Downloads").
+	var marker := _root.path_join(MARKER_FILE)
+	var existing := DirAccess.open(_root)
+	if existing != null and not FileAccess.file_exists(marker):
+		existing.include_hidden = true
+		if not (existing.get_files() + existing.get_directories()).is_empty():
+			return "The install folder \"%s\" already holds other files. Choose an empty or new folder for OLDDAYS_INSTALL_ROOT." % _root
 	for subdir in SUBDIRS:
 		if DirAccess.make_dir_recursive_absolute(_root.path_join(subdir)) != OK:
 			return failure
@@ -122,7 +134,45 @@ func prepare() -> String:
 		return failure
 	file.close()
 	DirAccess.remove_absolute(probe)
+	if not FileAccess.file_exists(marker):
+		var mark := FileAccess.open(marker, FileAccess.WRITE)
+		if mark == null:
+			return failure
+		mark.store_string("The Old Days launcher installs the game in this folder.\n")
+		mark.close()
 	return ""
+
+
+## Claims the root for this launcher process. False if another launcher
+## that is still running holds it: two at once would wipe each other's
+## staging and append to the same download.
+## ponytail: a pid file, not an OS lock (Godot has none). Two launchers
+## started within the same few milliseconds can both get it, and a stale pid
+## reused by another program reads as "already open" until that one exits.
+func acquire_lock() -> bool:
+	var path := _root.path_join(LOCK_FILE)
+	var holder := FileAccess.get_file_as_string(path).strip_edges()
+	if holder.is_valid_int() and int(holder) != OS.get_process_id() and _is_pid_alive(holder):
+		return false
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file != null:
+		file.store_string(str(OS.get_process_id()))
+		file.close()
+	return true
+
+
+func release_lock() -> void:
+	var path := _root.path_join(LOCK_FILE)
+	if FileAccess.get_file_as_string(path).strip_edges() == str(OS.get_process_id()):
+		DirAccess.remove_absolute(path)
+
+
+func _is_pid_alive(pid: String) -> bool:
+	var output: Array = []
+	if OS.get_name() == "Windows":
+		return OS.execute("tasklist", ["/FI", "PID eq " + pid, "/NH", "/FO", "CSV"], output) == 0 \
+				and not output.is_empty() and str(output[0]).contains("\"%s\"" % pid)
+	return OS.execute("/bin/ps", ["-p", pid], output) == 0
 
 
 func root() -> String:
@@ -346,9 +396,13 @@ func install(zip_path: String, version: String, sha256: String, size: int) -> St
 	# same version (an earlier attempt, or the previous version being
 	# reinstalled) goes first; it is never the current one (handled above).
 	var installed := version_dir(version)
-	if not _delete_tree(installed):
+	if pointer.get("previous", "") == version and _adapter.validate(installed, version).is_empty():
+		# Going back to the rollback copy, and it is intact: use it as it is.
+		# Deleting it first would leave no rollback if the move then failed.
+		_delete_tree(staged)
+	elif not _delete_tree(installed):
 		return _fail("Cannot remove the old copy of version %s (is it in use?)." % version, package)
-	if not _move_directory(staged, installed):
+	elif not _move_directory(staged, installed):
 		return _fail("Cannot move version %s into place." % version, package)
 	if not _write_journal(PHASE_INSTALLED, package):
 		_delete_tree(installed)
@@ -553,7 +607,9 @@ func _prune() -> void:
 	if pointer.source == Source.CORRUPT:
 		return  # Nothing says what is in use; recover() sorts that out first.
 	var keep: PackedStringArray = [pointer.data.get("version", ""), pointer.data.get("previous", "")]
-	_wipe_contents(_root.path_join("versions"), keep)
+	for version in _versions_on_disk():
+		if not version in keep:
+			_delete_tree(version_dir(version))
 
 
 func _versions_on_disk() -> PackedStringArray:

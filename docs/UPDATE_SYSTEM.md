@@ -131,8 +131,14 @@ unavailable": nothing in it is used.
 ## Launcher policy
 
 `installed` = version in `current.json` (none on a fresh machine).
-`manifest` = the freshly fetched manifest, or if the fetch fails the cached
-copy (`cache/manifest.json` + `.sig`, signature re-checked on every load).
+`manifest` = the freshly fetched manifest, or if the fetch fails (or what
+came back does not verify) the cached copy (`cache/manifest.json` + `.sig`,
+signature re-checked on every load). A manifest that verifies always
+replaces the cache, also when it is an older release than the cached one:
+that is how a bad release is withdrawn. When the server answers but its
+manifest is refused, the launcher shows why ("launcher too old for this
+update service", "no build for this platform", "could not be verified")
+instead of blaming the connection.
 
 | Situation | Result |
 | --- | --- |
@@ -154,8 +160,11 @@ Root (user-writable, no admin):
 - Windows: `%LOCALAPPDATA%\TheOldDays\`
 - macOS: `~/Library/Application Support/TheOldDays/`
 - `OLDDAYS_INSTALL_ROOT` overrides it (tests, or a player who wants it
-  elsewhere). If the root cannot be created or written, the launcher says so
-  and names the variable; it never asks for admin rights.
+  elsewhere). The folder must be new, empty, or one the launcher made before
+  (it holds the marker file `.olddays-install`): the launcher empties and
+  prunes folders under its root, so it refuses to adopt a folder with other
+  files in it. If the root cannot be created or written, the launcher says
+  so and names the variable; it never asks for admin rights.
 
 ```
 <root>/
@@ -166,11 +175,15 @@ Root (user-writable, no admin):
   staging/<version>/  extraction target, never run from here
   downloads/<file>.part and <file>
   cache/manifest.json, cache/manifest.json.sig
+  launcher.lock       pid of the launcher using this root (one at a time)
+  .olddays-install    marks the folder as the launcher's own
 ```
 
 Every JSON file is written to `<name>.tmp` and renamed over the old one.
 Versions live side by side: an update never writes into the directory of a
-build that may be running. "Switching" is one atomic rename of `current.json`.
+build that may be running. "Switching" is one rename of `current.json`:
+atomic on macOS; on Windows Godot deletes the old file first, so for an
+instant only the complete `.tmp` exists, and readers and recovery accept it.
 
 Game executable inside `versions/<version>/`:
 
@@ -199,6 +212,8 @@ Rules:
   `current.json`). Versions other than current and previous are pruned, and
   only when no game is running. A prune that fails (locked file on Windows)
   is retried on a later start; it is never an error.
+- One launcher at a time per root (`launcher.lock`, a pid file): a second
+  one says "the launcher is already open" and touches nothing.
 - The launcher refuses to install, switch or prune while the game from
   `run.json` is still running (pid alive), and says "close the game first".
 - At startup, if the current version fails validation (missing/corrupt) and
@@ -215,8 +230,9 @@ abort when the extracted total exceeds `MAX_EXTRACTED_BYTES` (4 GiB).
 
 - **Windows**: Godot `ZIPReader`. Valid when `TheOldDays.exe` exists, is
   non-empty and starts with `MZ`.
-- **macOS**: entries are listed and path-checked with `ZIPReader` first (no
-  symlink entries allowed to point outside the bundle), then extracted with
+- **macOS**: entries are listed and path-checked first (a symlink entry
+  must have a relative target that stays inside the bundle and never goes
+  up after going down, so it cannot pass through another link), then extracted with
   `/usr/bin/ditto -x -k` (keeps permissions and symlinks). Valid when:
   `TheOldDays.app/Contents/Info.plist` has `CFBundleIdentifier` =
   `game.theolddays.client` and `CFBundleShortVersionString` = the manifest

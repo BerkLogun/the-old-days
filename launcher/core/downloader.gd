@@ -20,6 +20,8 @@ extends Node
 ## Real byte counts of the package on disk so far, out of its signed size
 ## (a resumed download starts above zero).
 signal progress(received: int, total: int)
+## The bytes are all here; their checksum is being computed.
+signal hashing
 
 const READ_CHUNK_BYTES := 1 << 18
 ## Longest time spent reading before giving the frame back. The launcher runs
@@ -128,7 +130,7 @@ func _download(url: String, dest_path: String, size: int, sha256: String) -> Dic
 		return _fail("io", "Could not create the downloads folder.")
 	if FileAccess.file_exists(dest_path):
 		# Finished earlier (the launcher was closed before it was used).
-		if _file_size(dest_path) == size and FileHash.sha256(dest_path) == sha256:
+		if _file_size(dest_path) == size and await _hash(dest_path) == sha256:
 			progress.emit(size, size)
 			return _ok()
 		DirAccess.remove_absolute(dest_path)
@@ -154,7 +156,7 @@ func _attempt(url: String, part_path: String, size: int, sha256: String, resume:
 	if offset == size:
 		# Everything arrived last time, only the check and rename are left.
 		progress.emit(size, size)
-		return _verify(part_path, size, sha256, true)
+		return await _verify(part_path, size, sha256, true)
 
 	var headers := PackedStringArray()
 	if offset > 0:
@@ -219,7 +221,18 @@ func _attempt(url: String, part_path: String, size: int, sha256: String, resume:
 			DirAccess.remove_absolute(part_path)
 			return _fail("size_mismatch", "The download is smaller than the signed release.")
 		return _fail("network", "The connection was lost during the download.")
-	return _verify(part_path, size, sha256, offset > 0)
+	return await _verify(part_path, size, sha256, offset > 0)
+
+
+## SHA-256 of a file, computed on a worker thread: hashing a whole package
+## takes long enough to freeze the window otherwise.
+func _hash(path: String) -> String:
+	hashing.emit()
+	var thread := Thread.new()
+	thread.start(FileHash.sha256.bind(path))
+	while thread.is_alive() and is_inside_tree():
+		await get_tree().process_frame
+	return thread.wait_to_finish()
 
 
 ## The finished .part against the signed size and hash. Deletes it when wrong.
@@ -227,7 +240,7 @@ func _verify(part_path: String, size: int, sha256: String, resumed: bool) -> Dic
 	if _file_size(part_path) != size:
 		DirAccess.remove_absolute(part_path)
 		return _fail("size_mismatch", "The download does not have the signed size.")
-	if FileHash.sha256(part_path) != sha256:
+	if await _hash(part_path) != sha256:
 		DirAccess.remove_absolute(part_path)
 		if resumed:
 			return _fail(RESTART, "")

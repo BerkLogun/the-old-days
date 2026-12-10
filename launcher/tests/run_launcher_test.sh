@@ -85,7 +85,7 @@ launcher() {
 		OLDDAYS_TEST_PUBLIC_KEY="$WORK/key/public.pem" ${LAUNCHER_ENV:-} \
 		"${command[@]}" -- --auto "$@" $GAME_ARGS >"$LOG" 2>&1 &
 	local pid=$!
-	(sleep 120; kill -9 $pid 2>/dev/null) &
+	(sleep 120; kill -9 $pid 2>/dev/null) >/dev/null 2>&1 &
 	local watchdog=$!
 	wait $pid
 	STATUS=$?
@@ -304,13 +304,31 @@ launcher
 check "no downgrade: $NEW stays and launches" eval '[ "$STATUS" -eq 0 ] && installed $NEW && game_is $NEW && ! said DOWNLOADING'
 stop_game
 
+echo " Release withdrawn (server back on $OLD), fresh machine"
+rm -rf "$ROOT"
+launcher --no-play
+check "a new install gets $OLD, the version the server has now" eval '[ "$STATUS" -eq 0 ] && installed $OLD'
+
+echo " Install folder that is not the launcher's"
+mkdir -p "$WORK/home/Downloads" && echo mine >"$WORK/home/Downloads/precious.txt"
+SAVED_ROOT=$ROOT ROOT="$WORK/home"
+launcher
+check "refused, and the files in it are untouched" eval '[ "$STATUS" -ne 0 ] && grep -q "already holds other files" "$LOG" && [ "$(cat "$WORK/home/Downloads/precious.txt")" = mine ] && [ ! -e "$WORK/home/staging" ]'
+ROOT=$SAVED_ROOT
+
+echo " Second launcher on the same install folder"
+echo $$ >"$ROOT/launcher.lock"   # this script stands in for a launcher that is open
+launcher --no-play
+check "says the launcher is already open and changes nothing" eval '[ "$STATUS" -ne 0 ] && grep -q "Another launcher window" "$LOG" && installed $OLD'
+rm -f "$ROOT/launcher.lock"
+
 echo " Player data"
 USERDATA_AFTER=$(cd "$WORK/userdata" && find . -type f -exec shasum -a 256 {} + | sort)
 check "files next to the install root are untouched" test "$USERDATA_BEFORE" = "$USERDATA_AFTER"
 check "the real settings file ($([ -n "$REAL_BEFORE" ] && echo present || echo absent)) is unchanged" \
 	test "$REAL_BEFORE" = "$(shasum -a 256 "$REAL_SETTINGS" 2>/dev/null)"
 check "the install root holds only the contract's entries" eval \
-	'[ -z "$(ls "$ROOT" | grep -vxE "current.json|state.json|run.json|versions|staging|downloads|cache")" ]'
+	'[ -z "$(ls "$ROOT" | grep -vxE "current.json|state.json|run.json|launcher.lock|versions|staging|downloads|cache")" ]'
 
 echo
 if [ "$FAILURES" -eq 0 ]; then
