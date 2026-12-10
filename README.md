@@ -183,15 +183,20 @@ Command-line options (after `--`): `--host`, `--join=ADDRESS`, `--port=PORT` (de
 
 ## Releasing
 
+Players get the game through the launcher (`launcher/`), which installs and
+updates signed packages from the update server: see
+[docs/UPDATE_SYSTEM.md](docs/UPDATE_SYSTEM.md), [docs/UPDATE_SERVER.md](docs/UPDATE_SERVER.md)
+and `tools/release/`. The scripts below make plain zips to hand over by hand.
+
 ```bash
 tools/export_release.sh           # build/TheOldDays-<version>-windows-x86_64.zip
-tools/export_release.sh --macos   # also build/TheOldDays-<version>-macos.zip
+tools/export_release.sh --macos   # also build/TheOldDays-<version>-macos.zip (Apple Silicon)
 tools/export_server.sh            # build/server/olddays-server.arm64 (Linux ARM64 dedicated server)
 ```
 
 - Needs the Godot 4.7.2 export templates (Editor > Manage Export Templates).
 - Presets are in `export_presets.cfg`. Windows: x86_64, release, game data embedded in
-  the .exe (one file), unsigned, so SmartScreen warns once. macOS: universal, ad-hoc
+  the .exe (one file), unsigned, so SmartScreen warns once. macOS: arm64 only (Apple Silicon), ad-hoc
   signed, not notarized, so Gatekeeper needs "Open Anyway" once.
 - `tests/`, `tools/`, `build/` and Markdown files are left out of the builds.
 - Bump `config/version` in `project.godot` for every build you send out (and the two
