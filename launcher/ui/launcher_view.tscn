@@ -1,0 +1,230 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://ui/launcher_view.gd" id="1_view"]
+[ext_resource type="Theme" path="res://ui/launcher_theme.tres" id="2_theme"]
+
+[node name="LauncherView" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme = ExtResource("2_theme")
+script = ExtResource("1_view")
+
+[node name="Background" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.17, 0.13, 0.11, 1)
+
+[node name="Margin" type="MarginContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/margin_left = 18
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_right = 18
+theme_override_constants/margin_bottom = 8
+
+[node name="Rows" type="VBoxContainer" parent="Margin"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Header" type="HBoxContainer" parent="Margin/Rows"]
+layout_mode = 2
+
+[node name="Title" type="Label" parent="Margin/Rows/Header"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.93, 0.79, 0.45, 1)
+theme_override_font_sizes/font_size = 36
+text = "THE OLD DAYS"
+vertical_alignment = 1
+
+[node name="Versions" type="GridContainer" parent="Margin/Rows/Header"]
+layout_mode = 2
+size_flags_vertical = 4
+theme_override_constants/h_separation = 10
+theme_override_constants/v_separation = 0
+columns = 2
+
+[node name="InstalledCaption" type="Label" parent="Margin/Rows/Header/Versions"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.79, 0.69, 0.53, 1)
+theme_override_font_sizes/font_size = 14
+text = "Installed"
+horizontal_alignment = 2
+
+[node name="InstalledValue" type="Label" parent="Margin/Rows/Header/Versions"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+text = "not installed"
+
+[node name="LatestCaption" type="Label" parent="Margin/Rows/Header/Versions"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.79, 0.69, 0.53, 1)
+theme_override_font_sizes/font_size = 14
+text = "Latest"
+horizontal_alignment = 2
+
+[node name="LatestValue" type="Label" parent="Margin/Rows/Header/Versions"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+text = "unknown"
+
+[node name="StatusPanel" type="PanelContainer" parent="Margin/Rows"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 136)
+layout_mode = 2
+
+[node name="StatusRows" type="VBoxContainer" parent="Margin/Rows/StatusPanel"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="TitleRow" type="HBoxContainer" parent="Margin/Rows/StatusPanel/StatusRows"]
+layout_mode = 2
+theme_override_constants/separation = 2
+
+[node name="StatusTitle" type="Label" parent="Margin/Rows/StatusPanel/StatusRows/TitleRow"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "Checking for updates"
+
+[node name="Busy" type="Label" parent="Margin/Rows/StatusPanel/StatusRows/TitleRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(40, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+
+[node name="MessageScroll" type="ScrollContainer" parent="Margin/Rows/StatusPanel/StatusRows"]
+unique_name_in_owner = true
+layout_mode = 2
+horizontal_scroll_mode = 0
+
+[node name="Message" type="Label" parent="Margin/Rows/StatusPanel/StatusRows/MessageScroll"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 15
+autowrap_mode = 3
+
+[node name="Detail" type="Label" parent="Margin/Rows/StatusPanel/StatusRows"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.66, 0.58, 0.46, 1)
+theme_override_font_sizes/font_size = 13
+text_overrun_behavior = 3
+
+[node name="ProgressRow" type="HBoxContainer" parent="Margin/Rows/StatusPanel/StatusRows"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="ProgressBar" type="ProgressBar" parent="Margin/Rows/StatusPanel/StatusRows/ProgressRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 16)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+show_percentage = false
+
+[node name="ProgressText" type="Label" parent="Margin/Rows/StatusPanel/StatusRows/ProgressRow"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+
+[node name="Buttons" type="HBoxContainer" parent="Margin/Rows/StatusPanel/StatusRows"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="PlayButton" type="Button" parent="Margin/Rows/StatusPanel/StatusRows/Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 4
+text = "Play"
+
+[node name="UpdateButton" type="Button" parent="Margin/Rows/StatusPanel/StatusRows/Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 4
+text = "Update"
+
+[node name="RetryButton" type="Button" parent="Margin/Rows/StatusPanel/StatusRows/Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 4
+text = "Retry"
+
+[node name="GetLauncherButton" type="Button" parent="Margin/Rows/StatusPanel/StatusRows/Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 4
+text = "Get the new launcher"
+
+[node name="RollbackButton" type="Button" parent="Margin/Rows/StatusPanel/StatusRows/Buttons"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 4
+text = "Go back to the previous version"
+
+[node name="NotesPanel" type="PanelContainer" parent="Margin/Rows"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 92)
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="NotesRows" type="VBoxContainer" parent="Margin/Rows/NotesPanel"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="NotesHeader" type="HBoxContainer" parent="Margin/Rows/NotesPanel/NotesRows"]
+layout_mode = 2
+
+[node name="NotesTitle" type="Label" parent="Margin/Rows/NotesPanel/NotesRows/NotesHeader"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.93, 0.79, 0.45, 1)
+text = "Release notes"
+text_overrun_behavior = 3
+
+[node name="NotesDate" type="Label" parent="Margin/Rows/NotesPanel/NotesRows/NotesHeader"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.79, 0.69, 0.53, 1)
+theme_override_font_sizes/font_size = 13
+
+[node name="NotesText" type="RichTextLabel" parent="Margin/Rows/NotesPanel/NotesRows"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_font_sizes/normal_font_size = 14
+
+[node name="Footer" type="Label" parent="Margin/Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.6, 0.53, 0.42, 1)
+theme_override_font_sizes/font_size = 12
+text = "Launcher"
+text_overrun_behavior = 3
+
+[node name="BusyTimer" type="Timer" parent="."]
+unique_name_in_owner = true
+wait_time = 0.4
