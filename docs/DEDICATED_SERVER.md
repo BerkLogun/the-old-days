@@ -328,8 +328,9 @@ nothing is built on the VPS.
   - Memory limit 256 MB, memory + swap 256 MB; no CPU limit.
   - Restart policy `unless-stopped` (Coolify's default).
   - Environment variables `OLDDAYS_MAX_PLAYERS=4`, `OLDDAYS_METRICS_INTERVAL=60`
-    (the image's defaults, set explicitly). Image `0.8.0-a8d0bb5`
-    (protocol 3, saving) since 2026-12-11 13:48 UTC; `0.6.1-4f6e754`
+    (the image's defaults, set explicitly). Image `0.11.0-3819acf`
+    (protocol 3, follow-on sips and drags) since 2026-12-11 (game 0.11.0);
+    `0.8.0-a8d0bb5` (protocol 3, saving) from 2026-12-11 13:48 UTC; `0.6.1-4f6e754`
     (protocol 2, the bakkal refill of game 0.7.0, built before the version
     bump) from 2026-12-10 19:00; `0.6.0-f0e9112` (launcher release) earlier
     that day, `0.5.0-716344a` (voice chat) before it; `0.4.0-ab59d2f` (text

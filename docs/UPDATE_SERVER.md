@@ -19,9 +19,10 @@ VPS. Releases so far:
 | 2026-12-11 | 0.8.0 | 1.0.1 | the game remembers players and the ground between sessions; network protocol 3, so the dedicated server was redeployed with it |
 | 2026-12-11 | 0.9.0 | 1.0.1 | server list in the main menu (one click to join), name and last address remembered; protocol still 3, the game server was not redeployed |
 | 2026-12-11 | 0.10.0 | 1.0.1 | hold the mouse button to keep smoking/drinking; drinking and chain-smoking make you tipsy / give a head rush (cosmetic); protocol still 3, the game server was not redeployed |
+| 2026-12-11 | 0.11.0 | 1.0.1 | holding keeps the can or cigarette at the lips (sip after sip, one long drag); protocol still 3, the game server was redeployed with it (`0.11.0-3819acf`) because the host now accepts a follow-on use |
 
 The launchers are attached to the GitHub release `v0.6.0` (now 1.0.1). The
-dedicated server runs image `0.8.0-a8d0bb5` (protocol 3): 0.7.0 and older
+dedicated server runs image `0.11.0-3819acf` (protocol 3): 0.7.0 and older
 clients are told to update when they try to join it. 0.8.0 is not marked
 mandatory, so an older install can still start and host its own game.
 
