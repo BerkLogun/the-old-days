@@ -229,3 +229,44 @@ the network range is solved, and it is not integrated into the game.
    - (c) *Wider encoding*: 24-bit positions (±83 km at 1 cm), +3 bytes per player per snapshot. Protocol bump.
 2. **The 18,450 m² pocket** inside the full outline: leave it out (literal union, current) or include it.
 3. **Integration**: whether and how a generated map replaces or sits beside the current street.
+
+## v0.2 (2026-12-11): roads vs buildings, rendering, in-game map
+
+**Roads no longer run through buildings.** No road here has a width tag, so class defaults (6.5 m for
+residential) were wider than Buca's sokaks; road surfaces ran into 73 of 178 prototype buildings
+(501 m²) and 446 of 1,245 in the full area (3,183 m²). Now:
+- `process` fits each *estimated* width to the measured clearance to the buildings on each side
+  (10th percentile, 1 m samples), never below 3 m, keeping ≥ 1 m for sidewalks where possible, shifting
+  the surface toward the free side when the centreline isn't centred. Recorded as
+  `width_source: estimated:fitted_to_buildings` with the original estimate and clearances. Tagged widths are
+  never changed. Config: `roads.fit_to_buildings`, `min_width_m`, `building_clearance_m`, `fit_sidewalk_min_m`.
+- `generate` also subtracts footprints (+0.2 m) from estimated road/path surfaces; sidewalks run to the
+  facades (gaps ≤ 1.5 m filled, slivers < 0.3 m dropped); hidden party walls and balconies that would hang
+  low over the street or into a neighbour are removed.
+- New check `road_building_overlap`: now 0 m² of road inside any footprint (prototype and full area).
+  Median fitted width: 4.15 m (prototype), 4.95 m (full area).
+
+**Rendering** (`tests/mapgen/map_bench.tscn`, 32 eye-level views, VSync off, M2 Pro):
+
+| Map | Draw calls | Primitives (+ shadow pass) | Frame time |
+|---|---|---|---|
+| Full area before → after | 150 → 110 | 205k (+141k) → 93k (+26k) | 1.95 → 1.65 ms |
+| Prototype before → after | 96 → 75 | 66k (+232k) → 48k (+80k) | 1.53 → 1.41 ms |
+
+Flat ground layers cast no shadows; nothing is drawn beyond the fog (260 m, trees 220 m); buildings and
+trees are split into 64 m cells and buildings switch to a ~28-triangle far LOD (`BuildingsLod`,
+`M_MapFacadeFar`) beyond 110 m. Occlusion culling was tried and dropped (culled nothing once cells were in,
+cost CPU). Near the player the picture is unchanged (≤ 0.73 % pixel difference, kerb shadow lines).
+Details: `docs/mapgen/perf/` (numbers), `docs/mapgen/screenshots/perf/compare/` (side-by-side sheets; the raw frames are re-made by `tests/mapgen/map_bench.tscn`). Next saving: sidewalk kerb geometry
+(~120k triangles on the full area).
+
+**In-game map (M).** The generator draws `minimap.png` + `minimap.json` from the real OSM data (buildings,
+roads at their fitted widths, paths, parks, street names in the kit's pixel font with Turkish letters).
+In the game, M opens it (M/Esc closes; like the pause menu, the mouse is freed and walking stops):
+your arrow and facing, other players with names, zoom (wheel/+/-), drag, Space to re-centre, north arrow,
+scale bar. On the normal street (no generated map) M says "No map for this place." Code:
+`game/ui/map_view.*`, `game/world/map_info.gd`, `World.get_map_info()`, `Main.toggle_map()`, input action
+`toggle_map`. Tests: `tests/local/test_map_view.gd`, `tests/mapgen/minimap_probe.tscn` (arrow within 0 px
+of the player on both maps).
+
+Validation now: prototype PASS (0 warnings); full area WARN (the OSM footprint overlap, the network range).

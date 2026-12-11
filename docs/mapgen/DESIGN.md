@@ -103,7 +103,9 @@ FEATURE:
     `height_source` ∈ `osm:height`, `osm:building:levels`, `estimated:type_default`, `estimated:global_default`,
     `name`, `address`.
   - road: `highway`, `width`, `width_source` ∈ `osm:width`, `estimated:lanes`, `estimated:class_default`,
-    `lanes`, `oneway`, `surface`, `sidewalk` (both|left|right|no|separate|unknown), `layer`, `bridge`, `tunnel`, `name`.
+    `estimated:fitted_to_buildings`, `lanes`, `oneway`, `surface`, `sidewalk` (both|left|right|no|separate|unknown),
+    `layer`, `bridge`, `tunnel`, `name`; fitted roads also `width_left`, `width_right` (surface extent left/right of
+    the centreline, sum = `width`), `width_unfitted` + `width_unfitted_source`, `width_fit` (measurements).
   - path: `highway` (footway|path|pedestrian|steps|cycleway|track), `width`, `width_source`, `surface`, `area` (bool).
   - area: `area_type` ∈ park|grass|garden|playground|pitch|parking|plaza|forest|scrub|water|construction|other, `name`.
   - tree: `{}` (point). poi: `amenity`/`shop`/..., `name`.
@@ -168,6 +170,10 @@ manifest's `materials` list for that object. Collision objects have no uv/m.
                     SpawnPoints/Spawn1..N (Marker3D), metadata (set via [node] metadata/...)
     map.json        CRS, origin, vertical origin, chunk size, bounds, sources + attribution, counts, file hashes
     features.json   per-feature provenance + chunk + estimated flags (copied/condensed from processed)
+    minimap.png     the in-game map (M key, game/ui/map_view.gd): top-down, north up, from the processed
+                    features (mapgen/minimap.py; 0.5 m/px, coarser in 0.05 steps so no side > 2048 px)
+    minimap.json    image size, metres_per_pixel, world_rect {x_min, x_max, z_min, z_max} (Godot; image
+                    right = +x, down = +z, up = north = −z), map_id, title, attribution, street labels
     report.json, report.md, preview_source.png, preview_generated.png   (written by validate)
   ```
 - Then `Godot --headless --path <project> --import` (unless `--no-godot-import`).
@@ -253,6 +259,10 @@ roads:
   surface_offset_m: 0.03
   include: [motorway, trunk, primary, secondary, tertiary, residential, unclassified, living_street,
             service, pedestrian, footway, path, steps, cycleway, track]
+  fit_to_buildings: true          # fit estimated widths to the street space + clip estimated surfaces at facades
+  min_width_m: 3.0                # a fitted road is never narrower (a car-width lane)
+  building_clearance_m: 0.2       # gap kept between an estimated road/path surface and a facade
+  fit_sidewalk_min_m: 1.0         # room kept for each sidewalk before the road keeps its estimated width
 green:
   include: [park, grass, garden, playground, pitch, forest, scrub]
 vegetation:
@@ -285,3 +295,71 @@ export:
   `map.json` `files` = sha256 per output file (relative paths, excluding itself and `.import` files).
 - Validate keeps determinism hashes in `work/<map>/validate/hashes.json` (export replaces the output dir).
   A footprint mismatch explained by overlapping source footprints is a warning, not a failure.
+- Roads vs buildings (v0.2). Estimated widths must yield to the real footprints:
+  - process (`process.fit_road_widths`): for every drawn road whose width is estimated (never `osm:width`), the
+    centreline is sampled every 1 m and a perpendicular ray per side finds the nearest solid footprint; a side's
+    clearance is the 10th percentile of its samples (open if fewer than 10 % of the samples see a footprint within
+    reach). Canopies (`building=roof|carport`), raised parts (`min_height > 0`) and footprints the centreline itself
+    runs through for >= 1 m (passages / covered ways / mapping errors) are ignored. `process.fit_sides` turns the
+    two clearances (minus `building_clearance_m`) into the surface's extent left and right of the centreline:
+    (1) >= `min_width_m`; (2) `fit_sidewalk_min_m` kept on each sidewalk side; (3) the estimated width, centred
+    unless a side lacks room - then it shifts into the free side (OSM centrelines are often off-centre between
+    the facades). Never wider than the estimate; each side >= 0.5 m so the centreline stays covered; 5 cm steps.
+    Roads whose surface changes (narrowed or only shifted) get `width_source: estimated:fitted_to_buildings` plus
+    `width_left/right`, `width_unfitted(_source)`, `width_fit {clearance_left_m, clearance_right_m, percentile,
+    samples, ...}`; `stats.json` `roads.width_fit` counts them.
+  - ground: roads with `width_left/right` are drawn asymmetrically (single-sided buffers; shared ends get a disc
+    across the band). After the union, the estimated road and path surfaces lose the solid footprints buffered by
+    `building_clearance_m` (detached specks < 1 m² dropped); real shapes (osm:width, mapped polygons) lose only
+    what lies inside a footprint (a real width overlapping a footprint is a source conflict: validate warns).
+    Sidewalks: the band, plus every gap of <= 1.5 m between band and facade (closing of band + facades), minus
+    roads and solid footprints; pieces narrower than 0.3 m are dropped (a 0.2 m road-to-wall gap stays terrain);
+    no curb face where a sidewalk meets a wall. `ground_layers.solid_buildings` = footprints that cut surfaces.
+    `fit_to_buildings: false` restores the v0.1 behaviour (symmetric widths, no clipping, no wall fill).
+  - buildings: wall quads hidden by an adjoining solid building are not drawn (render mesh only; the collision
+    prism keeps every wall): every sample point 0.3 m in front of the bay lies in a neighbour whose walls span the
+    quad's height. Touching/overlapping neighbours (<= 0.05 m) hide it from both sides; across a slit up to
+    0.3 m only the building with the larger id drops its wall. Balcony boxes that would intersect a building
+    (or the own footprint) or hang < 2.5 m above the ground under them where they reach over a road, sidewalk,
+    path or plaza become a plain window module. Stats: `party_wall_triangles_removed`, `balconies`,
+    `balconies_dropped_blocked`, `balconies_dropped_low`.
+  - validate `road_building_overlap`: generated Roads + Paths + Sidewalks surface inside source footprints
+    (canopies/raised parts/passages excluded) - FAIL if any building has > 0.5 m² not explained by a real mapped
+    shape, WARN for source conflicts. Validate matches manifest objects by `kind` (cells `Kind_a_b`).
+
+## Rendering (v0.2: cells, far building LODs, draw distance)
+
+Binding for generate/export/validate and the Godot side; measured in `docs/mapgen/perf/` (`tests/mapgen/map_bench.gd`).
+
+- **Object kinds and render cells.** `meshdata.RENDER_OBJECTS` / `COLLISION_OBJECTS` are object *kinds*. Kinds in
+  `geometry/lod.py CELL_SIZES` (`Buildings` 64 m, `BuildingsLod` 64 m, `Trees` 64 m; each divides `chunk_size`, and
+  a `BuildingsLod` cell holds whole `Buildings` cells) are split inside each chunk into square cells: object
+  `"<Kind>_<a>_<b>"` holds cell (a, b) = (east, north) index from the chunk's south-west corner. Other kinds stay
+  one object per chunk named after the kind. Every manifest object entry has `"kind"`; cell objects also
+  `"cell": [a, b]`. The manifest has `"cell_sizes"` and `"render"` (below). npz keys and GLB node names are the
+  object names, as before. A part goes whole into the cell of its `MeshPart.anchor` (building: footprint centroid,
+  the point that also picks its chunk; clamped into the chunk); a part without anchor is split into connected
+  pieces, each into the cell of its bounding-box centre (trees). Collision objects are never split.
+- **BuildingsLod** (geometry/lod.py, from the processed building features + `ctx.terrain` through
+  `buildings.make_plan`, so heights, colours, bays and storeys equal the detailed mesh): per building one quad per
+  footprint edge and storey group (ground floor stretched over the foundation; upper storeys in groups of <= 6;
+  parapet band), a flat roof at `z_top` (`M_MapRoof`); canopies only their roof slab. Walls use `M_MapFacadeFar`
+  (retro_model, `T_MapFacadeFar`: 256 px, one band of 8 storey rows of 8 px per plaster colour, 32 bays of 8 px,
+  u wraps; painted from the facade atlas by `paint_textures.paint_facade_far`). ~28 triangles a building
+  (detailed: ~335). No collision twin; validate excludes it from roofs/footprints/heights (it matches by kind).
+- **map.tscn** root carries `script = res://game/world/generated_map.gd` and `metadata/render`
+  (= manifest `render` + `cells`). At `_ready` the script, per chunk: turns shadow casting off for the kinds in
+  `no_shadow` (Terrain, Roads, Sidewalks, Paths, Green, BuildingsLod); gives every `BuildingsLod_a_b`
+  `visibility_range_begin = lod_distance_m` (110), `end = draw_distance_m` (260), margins `lod_margin_m` (8, hysteresis);
+  makes every `Buildings_a_b` a visibility child (`visibility_parent`) of its far cell, so exactly one of the two is
+  drawn (hierarchical LOD; distances are from the far cell's AABB centre); gives `Trees_a_b` `end = tree_distance_m`
+  (220). `camera_far` (`camera_far_m`, 300) is the far plane a camera showing the map should use
+  (`tests/mapgen/generated_map_loader.gd` applies it). `configure(extra)` re-applies with overrides (tests' overview
+  cameras). Old map.tscn files without the script still load (the test loader attaches it).
+- Why these numbers: the afternoon fog (exponential, density 0.014) leaves `exp(-0.014 d)` of a surface's colour:
+  6 % at 200 m, 2.6 % at 260 m — under one step of the 32-level retro colour. With 64 m cells (half diagonal 45 m)
+  the far LOD is never closer than ~65 m, where the fog already covers ~60 %.
+- Not used: Godot occlusion culling (OccluderInstance3D/ArrayOccluder3D per building prism, `use_occlusion_culling`
+  on the game SubViewport) — measured on buca_ataturk in the Compatibility renderer: no fewer objects drawn with
+  per-building occluders and +0.1 ms CPU, so dropped. Mesh auto-LOD (`generate_lods`) stays off (terrain LOD
+  would poke through the roads).

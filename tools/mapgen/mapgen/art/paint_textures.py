@@ -138,9 +138,9 @@ MATERIAL_TEXTURES = {
 	"M_MapTerrain": "T_MapTerrain", "M_MapAsphalt": "T_MapAsphalt", "M_MapSidewalk": "T_MapSidewalk",
 	"M_MapCurb": "T_MapCurb", "M_MapPath": "T_MapPath", "M_MapGrass": "T_MapGrass",
 	"M_MapPlaza": "T_MapPlaza", "M_MapRoof": "T_MapRoof", "M_MapFacade": "T_MapFacade",
-	"M_MapTree": "T_MapTree",
+	"M_MapTree": "T_MapTree", "M_MapFacadeFar": "T_MapFacadeFar",
 }
-MODEL_MATERIALS = ("M_MapFacade", "M_MapTree")
+MODEL_MATERIALS = ("M_MapFacade", "M_MapTree", "M_MapFacadeFar")
 
 
 # --- Canvas -------------------------------------------------------------------------
@@ -1048,6 +1048,69 @@ def paint_tree() -> Canvas:
 	return c
 
 
+# --- Far facade (building LODs, geometry/lod.py) -------------------------------------
+# Separate from the atlas above: T_MapFacadeFar is what the far building stand-ins
+# (geometry/lod.py, drawn beyond the LOD distance) show. 256 x 256 px, one band of
+# FAR_BAND_ROWS storey rows (8 px each) per plaster colour (COLOUR_NAMES order, from the
+# top); in each band, from the top: the parapet row (plain wall), 6 upper-storey rows,
+# the ground-floor row. 32 bays of 8 px across, u wraps. Every bay/storey cell is a
+# 4 x 4 box-filtered copy of an atlas module of the same colour (shops: 8 x 8), so the
+# far facade has the near facade's average colours and window rhythm.
+
+FAR_FACADE_SIZE = 256
+FAR_CELL_PX = 8
+FAR_BAND_ROWS = 8
+FAR_UPPER = (("window_net", 0.27), ("window_shutter", 0.2), ("window_bronze", 0.14), ("balcony", 0.2),
+	("balcony_glazed", 0.07), ("wall", 0.04), ("small_window", 0.04), ("stair", 0.04))
+FAR_GROUND = (("ground_window", 0.45), ("ground_wall", 0.22), ("entrance", 0.1), ("garage", 0.05),
+	("shop", 0.18))
+# Box filtering washes the windows out, and the far walls have no balcony depth or
+# shade: push every cell away from its colour's plain wall by this factor.
+FAR_CONTRAST = 1.5
+
+
+def _box_down(px: np.ndarray, out: int) -> np.ndarray:
+	h, w = px.shape[:2]
+	return px.reshape(out, h // out, out, w // out, 3).mean(axis=(1, 3))
+
+
+def paint_facade_far() -> Canvas:
+	atlas = paint_facade()
+	c = Canvas(FAR_FACADE_SIZE, FAR_FACADE_SIZE, (0.5, 0.5, 0.5), seed=23)
+	rng = np.random.default_rng(23)
+
+	def module(name: str) -> np.ndarray:
+		x, y, w, h = FACADE_MODULES[name]
+		return _box_down(atlas.px[y:y + h, x:x + w], FAR_CELL_PX)
+
+	def pick(options) -> str:
+		names = [n for n, _w in options]
+		weights = np.array([w for _n, w in options], np.float64)
+		return names[int(rng.choice(len(names), p=weights / weights.sum()))]
+
+	bays = FAR_FACADE_SIZE // FAR_CELL_PX
+	for k, colour in enumerate(COLOUR_NAMES):
+		y0 = k * FAR_BAND_ROWS * FAR_CELL_PX
+		plain = module(colour + "/wall").mean(axis=(0, 1))
+		for b in range(bays):
+			x = b * FAR_CELL_PX
+			for row in range(FAR_BAND_ROWS):
+				if row == 0:
+					name = colour + "/wall"
+				elif row == FAR_BAND_ROWS - 1:
+					name = pick(FAR_GROUND)
+					if name == "shop":
+						name = SHOPS[int(rng.integers(0, len(SHOPS)))]
+					elif name != "garage":
+						name = colour + "/" + name
+				else:
+					name = colour + "/" + pick(FAR_UPPER)
+				y = y0 + row * FAR_CELL_PX
+				cell = plain + (module(name) - plain) * FAR_CONTRAST
+				c.px[y:y + FAR_CELL_PX, x:x + FAR_CELL_PX] = np.clip(cell, 0.0, 1.0)
+	return c
+
+
 # --- Godot files --------------------------------------------------------------------
 
 def texture_res_path(name: str) -> str:
@@ -1139,6 +1202,7 @@ PAINTERS = {
 	"T_MapRoof": paint_roof,
 	"T_MapFacade": paint_facade,
 	"T_MapTree": paint_tree,
+	"T_MapFacadeFar": paint_facade_far,
 }
 
 

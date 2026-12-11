@@ -83,12 +83,18 @@ func _ready() -> void:
 	var game_env := env_node.environment
 	env_node.environment = game_env.duplicate() as Environment
 	env_node.environment.fog_density = OVERVIEW_FOG_DENSITY
+	# And draw the whole map from up there (game/world/generated_map.gd draws only
+	# what the afternoon fog leaves visible from the player's eyes).
+	if map_root != null and map_root.has_method(&"configure"):
+		map_root.call(&"configure", {"draw_distance_m": 5000.0, "tree_distance_m": 5000.0})
 	for view: Array in views:
 		camera.global_position = view[1]
 		camera.look_at(center, Vector3.UP if not String(view[0]).ends_with("top") else Vector3.FORWARD)
 		await _shot(view[0])
 	camera.queue_free()
 	env_node.environment = game_env
+	if map_root != null and map_root.has_method(&"configure"):
+		map_root.call(&"configure")
 	print("[MapShots] saved to ", ProjectSettings.globalize_path(_out))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SETTINGS))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SERVERS_CACHE))

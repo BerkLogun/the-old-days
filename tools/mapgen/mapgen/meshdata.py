@@ -19,7 +19,11 @@ import numpy as np
 # Render objects (one per chunk, merged by material inside) and their collision
 # twins. Collision objects get Godot's "-colonly" import hint (trimesh StaticBody3D,
 # not drawn). Names are PascalCase; the Godot node name is the name without the hint.
-RENDER_OBJECTS = ("Terrain", "Roads", "Sidewalks", "Paths", "Green", "Buildings", "Trees", "Urban")
+# These are object KINDS: kinds in geometry/lod.py CELL_SIZES are split into render
+# cells inside each chunk, one object "<Kind>_<a>_<b>" per cell (DESIGN.md "Rendering").
+# BuildingsLod: the far stand-in of Buildings (geometry/lod.py), drawn instead of them
+# beyond the LOD distance; it has no collision twin.
+RENDER_OBJECTS = ("Terrain", "Roads", "Sidewalks", "Paths", "Green", "Buildings", "BuildingsLod", "Trees", "Urban")
 COLLISION_OBJECTS = ("TerrainCollision", "SidewalkCollision", "BuildingCollision", "TreeCollision", "UrbanCollision")
 COLLISION_HINT = "-colonly"
 LAYERS = ("terrain", "roads", "buildings", "green", "urban", "collision")
@@ -41,6 +45,9 @@ class MeshPart:
 	feature_ids: ids (e.g. "way/123") of the source features this part was built from.
 	chunk_key: (i, j) to force a chunk (buildings/trees: chunk of their centroid);
 		None = the chunker clips the part along chunk borders (terrain, ground surfaces).
+	anchor: (x, y) local metric point that picks the render cell of a part of a celled
+		kind (geometry/lod.py CELL_SIZES); None = each connected piece of the part goes
+		to the cell of its own bounding-box centre (e.g. the trees of a chunk).
 	"""
 
 	object_name: str
@@ -51,6 +58,7 @@ class MeshPart:
 	face_materials: np.ndarray | None = None
 	feature_ids: list[str] = field(default_factory=list)
 	chunk_key: tuple[int, int] | None = None
+	anchor: tuple[float, float] | None = None
 
 	@property
 	def is_collision(self) -> bool:

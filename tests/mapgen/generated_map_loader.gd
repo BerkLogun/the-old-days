@@ -14,12 +14,15 @@ extends Node3D
 ##
 ## The playable level's camera far plane (120 m, game/player/player.tscn) is
 ## made for the small street; generated maps are bigger, so the local
-## player's camera gets CAMERA_FAR here (the fog of afternoon_environment.tres
-## hides everything beyond ~250 m anyway). The playable resources are not touched.
+## player's camera gets the map's own far plane (game/world/generated_map.gd
+## camera_far, matched to its draw distance and the fog of
+## afternoon_environment.tres), or CAMERA_FAR. The playable resources are not touched.
 
 const MAPS_DIR := "res://generated_maps/"
 const DEFAULT_MAP := "buca_prototype"
 const CAMERA_FAR := 300.0
+## Runtime set-up of generated maps (map.tscn roots written before it existed get it here).
+const GENERATED_MAP_SCRIPT := preload("res://game/world/generated_map.gd")
 
 ## Set by a test before the world loads ("" = command line / default).
 static var map_override := ""
@@ -50,6 +53,8 @@ func _ready() -> void:
 		push_error("Generated map %s not found (run tools/mapgen/map_generator.py export)." % path)
 		return
 	map_root = (load(path) as PackedScene).instantiate() as Node3D
+	if map_root.get_script() == null:
+		map_root.set_script(GENERATED_MAP_SCRIPT)
 	add_child(map_root)
 	var world := get_parent() as World
 	var spawn_points := world.get_node("SpawnPoints")
@@ -67,4 +72,5 @@ func _ready() -> void:
 
 func _on_local_player_changed(player: Player) -> void:
 	if player != null:
-		(player.get_node("CameraPivot/Camera3D") as Camera3D).far = CAMERA_FAR
+		var far: Variant = map_root.get(&"camera_far") if map_root != null else null
+		(player.get_node("CameraPivot/Camera3D") as Camera3D).far = CAMERA_FAR if far == null else float(far)

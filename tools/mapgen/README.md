@@ -30,7 +30,7 @@ guarantee no network access (fails if the cache is missing). Same cache + config
 | `process` | clip, project to EPSG:32635, repair, normalise, height/width rules, DEM grid | `tools/mapgen/work/<map>/processed/` |
 | `generate` | terrain, draped roads/sidewalks/paths/green, buildings, trees, chunks | `tools/mapgen/work/<map>/meshes/` |
 | `export [--no-godot-import]` | Blender → `.blend` + GLB per chunk, `map.tscn`, `map.json`, `features.json`, Godot import | `generated_maps/<map>/` (atomic swap) |
-| `validate [--no-godot]` | 18 checks, report, previews, Godot probe | `generated_maps/<map>/report.*`, `preview_*.png` |
+| `validate [--no-godot]` | 19 checks, report, previews, Godot probe | `generated_maps/<map>/report.*`, `preview_*.png` |
 | `clean [--output] [--cache]` | delete work (and output / all caches) | |
 
 A failed stage never touches the previous output: `export` builds in a temporary folder and swaps it in.
@@ -44,6 +44,8 @@ A failed stage never touches the previous output: `export` builds in a temporary
 /Applications/Godot.app/Contents/MacOS/Godot --headless --path . res://tests/mapgen/map_walk_test.tscn -- --map=buca_prototype
 # window: screenshots through the game's retro view
 /Applications/Godot.app/Contents/MacOS/Godot --always-on-top --path . res://tests/mapgen/map_shots.tscn -- --map=buca_prototype --out=/tmp/shots
+# window: rendering benchmark (VSync off; draw calls, primitives incl. shadows, frame/CPU ms, video memory)
+/Applications/Godot.app/Contents/MacOS/Godot --always-on-top --path . res://tests/mapgen/map_bench.tscn -- --map=buca_ataturk --out=/tmp/bench.json
 ```
 
 Walk it yourself (normal controls; hosts a local game that saves nothing):
@@ -80,3 +82,15 @@ repaints `assets/textures/mapgen/T_Map*.png` (deterministic).
   COPERNICUS by the European Union and ESA; all rights reserved (free licence, attribution required).
 
 Both attributions are written into every `map.json`.
+
+## In-game map
+
+`export` also writes `minimap.png` + `minimap.json` (`mapgen/minimap.py`): the map the game shows on **M**
+(roads at their width, buildings, parks, water, street names, north up; World.get_map_info() finds it next
+to `map.tscn`). Redraw it alone (e.g. into another folder) without re-exporting:
+
+```bash
+cd tools/mapgen && .venv/bin/python -m mapgen.minimap --config maps/buca_prototype.yaml [--out DIR]
+# check it in the game, from the project root (headless; with a window, --shots=DIR saves pictures of the open map)
+/Applications/Godot.app/Contents/MacOS/Godot --headless --path . res://tests/mapgen/minimap_probe.tscn -- --map=buca_prototype
+```

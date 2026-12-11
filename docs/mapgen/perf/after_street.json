@@ -1,0 +1,163 @@
+{
+	"adapter": "Apple M2 Pro",
+	"average": {
+		"cpu_ms": 0.349565475629199,
+		"draw_calls": 146.0,
+		"frame_ms": 1.68957738095238,
+		"frame_ms_worst_view": 2.11151666666667,
+		"gpu_ms": 0.0,
+		"objects": 146.0,
+		"primitives": 27050.8571428571,
+		"setup_ms": 0.00895714285714286,
+		"shadow_draw_calls": 0.0,
+		"shadow_objects": 0.0,
+		"shadow_primitives": 97070.0
+	},
+	"camera_far": 120.0,
+	"experiments": {},
+	"frames": 120,
+	"game_viewport": [
+		426,
+		240
+	],
+	"map": "street",
+	"memory": {
+		"buffer_mib": 9.30252456665039,
+		"nodes": 1402.0,
+		"static_mib": 55.9939193725586,
+		"texture_mib": 11.5560369491577,
+		"video_mib": 20.8585615158081
+	},
+	"views": [
+		{
+			"cpu_ms": 0.436491666485866,
+			"draw_calls": 172.0,
+			"frame_ms": 1.9793,
+			"gpu_ms": 0.0,
+			"objects": 172.0,
+			"position": [
+				-27.0,
+				0.0199999995529652,
+				1.5
+			],
+			"primitives": 44030.0,
+			"setup_ms": 0.0102333333333333,
+			"shadow_draw_calls": 0.0,
+			"shadow_objects": 0.0,
+			"shadow_primitives": 94756.0,
+			"view": "street"
+		},
+		{
+			"cpu_ms": 0.320933334777753,
+			"draw_calls": 128.0,
+			"frame_ms": 1.54779166666667,
+			"gpu_ms": 0.0,
+			"objects": 128.0,
+			"position": [
+				-21.0,
+				0.109999999403954,
+				4.59999990463257
+			],
+			"primitives": 26226.0,
+			"setup_ms": 0.00835833333333334,
+			"shadow_draw_calls": 0.0,
+			"shadow_objects": 0.0,
+			"shadow_primitives": 100830.0,
+			"view": "shops"
+		},
+		{
+			"cpu_ms": 0.463458331177632,
+			"draw_calls": 245.0,
+			"frame_ms": 2.11151666666667,
+			"gpu_ms": 0.0,
+			"objects": 245.0,
+			"position": [
+				-26.5,
+				0.109999999403954,
+				-5.09999990463257
+			],
+			"primitives": 13190.0,
+			"setup_ms": 0.0103916666666667,
+			"shadow_draw_calls": 0.0,
+			"shadow_objects": 0.0,
+			"shadow_primitives": 136898.0,
+			"view": "bakkal"
+		},
+		{
+			"cpu_ms": 0.252533333251874,
+			"draw_calls": 104.0,
+			"frame_ms": 1.60508333333333,
+			"gpu_ms": 0.0,
+			"objects": 104.0,
+			"position": [
+				-6.19999980926514,
+				0.109999999403954,
+				-3.59999990463257
+			],
+			"primitives": 20906.0,
+			"setup_ms": 0.00726666666666667,
+			"shadow_draw_calls": 0.0,
+			"shadow_objects": 0.0,
+			"shadow_primitives": 120036.0,
+			"view": "entrance"
+		},
+		{
+			"cpu_ms": 0.214958332603176,
+			"draw_calls": 58.0,
+			"frame_ms": 1.22690833333333,
+			"gpu_ms": 0.0,
+			"objects": 58.0,
+			"position": [
+				14.0,
+				0.0,
+				5.5
+			],
+			"primitives": 18012.0,
+			"setup_ms": 0.00858333333333334,
+			"shadow_draw_calls": 0.0,
+			"shadow_objects": 0.0,
+			"shadow_primitives": 48258.0,
+			"view": "kiosk"
+		},
+		{
+			"cpu_ms": 0.3759416654706,
+			"draw_calls": 148.0,
+			"frame_ms": 1.61860833333333,
+			"gpu_ms": 0.0,
+			"objects": 148.0,
+			"position": [
+				-14.0,
+				0.0,
+				22.0
+			],
+			"primitives": 39996.0,
+			"setup_ms": 0.00901666666666667,
+			"shadow_draw_calls": 0.0,
+			"shadow_objects": 0.0,
+			"shadow_primitives": 86194.0,
+			"view": "park"
+		},
+		{
+			"cpu_ms": 0.382641665637493,
+			"draw_calls": 167.0,
+			"frame_ms": 1.73783333333333,
+			"gpu_ms": 0.0,
+			"objects": 167.0,
+			"position": [
+				-22.0,
+				2.0,
+				20.0
+			],
+			"primitives": 26996.0,
+			"setup_ms": 0.00885,
+			"shadow_draw_calls": 0.0,
+			"shadow_objects": 0.0,
+			"shadow_primitives": 92518.0,
+			"view": "platform"
+		}
+	],
+	"window": [
+		1280.0,
+		720.0
+	]
+}

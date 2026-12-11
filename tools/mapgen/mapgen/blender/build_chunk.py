@@ -46,6 +46,7 @@ VIEWPORT_COLORS = {
 	"M_MapRoof": (0.5, 0.42, 0.38, 1.0),
 	"M_MapFacade": (0.86, 0.78, 0.66, 1.0),
 	"M_MapTree": (0.3, 0.42, 0.2, 1.0),
+	"M_MapFacadeFar": (0.86, 0.78, 0.66, 1.0),
 }
 
 

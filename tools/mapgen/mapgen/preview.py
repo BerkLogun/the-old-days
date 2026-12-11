@@ -347,28 +347,35 @@ def _lines(g):
 
 
 def _gather(d, name: str):
-	"""Triangles (T,3,3) local metric and their material names for one object over all chunks."""
+	"""Triangles (T,3,3) local metric and their material names for one object kind over all
+	chunks (every render cell "<name>_<a>_<b>" of it; manifest entry "kind")."""
 	tris, mats = [], []
 	for ch in d.chunks:
-		o = ch.objects.get(name)
-		if o is None or not o.ok or not len(o.f) or o.collision:
-			continue
-		f = o.valid_faces()
-		if not len(f):
-			continue
-		if not np.all(np.isfinite(o.v)):
-			continue
-		tris.append(o.local_v[f])
-		names = o.materials or ["M_MapTerrain"]
-		if o.m is not None and o.m.shape == (len(o.f),):
-			keep = np.all((np.asarray(o.f) >= 0) & (np.asarray(o.f) < len(o.v)), axis=1)
-			idx = np.clip(np.asarray(o.m, dtype=np.int64)[keep], 0, len(names) - 1)
-		else:
-			idx = np.zeros(len(f), dtype=np.int64)
-		mats.append(np.asarray(names, dtype=object)[idx])
+		for o in ch.objects.values():
+			if (o.entry.get("kind") or o.name) == name:
+				tris_o, mats_o = _object_tris(o)
+				if tris_o is not None:
+					tris.append(tris_o)
+					mats.append(mats_o)
 	if not tris:
 		return None, None
 	return np.concatenate(tris), np.concatenate(mats)
+
+
+def _object_tris(o):
+	"""(triangles (T,3,3) local metric, material names) of one render object, or (None, None)."""
+	if not o.ok or not len(o.f) or o.collision or not np.all(np.isfinite(o.v)):
+		return None, None
+	f = o.valid_faces()
+	if not len(f):
+		return None, None
+	names = o.materials or ["M_MapTerrain"]
+	if o.m is not None and o.m.shape == (len(o.f),):
+		keep = np.all((np.asarray(o.f) >= 0) & (np.asarray(o.f) < len(o.v)), axis=1)
+		idx = np.clip(np.asarray(o.m, dtype=np.int64)[keep], 0, len(names) - 1)
+	else:
+		idx = np.zeros(len(f), dtype=np.int64)
+	return o.local_v[f], np.asarray(names, dtype=object)[idx]
 
 
 def render_generated(d, view: View | None = None) -> Image.Image:

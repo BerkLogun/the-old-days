@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from fixtures.synthetic import make_config, make_processed  # noqa: E402
 from mapgen import common, generate  # noqa: E402
 from mapgen.geometry import chunks  # noqa: E402
-from mapgen.meshdata import MeshPart  # noqa: E402
+from mapgen.meshdata import COLLISION_OBJECTS, RENDER_OBJECTS, MeshPart  # noqa: E402
 
 CLIPPED = ("Terrain", "Roads", "Sidewalks", "Paths", "Green", "TerrainCollision", "SidewalkCollision")
 
@@ -128,6 +128,22 @@ def test_manifest_and_npz_follow_the_contract(generated):
 				assert z[n + "/m"].max() < len(o["materials"])
 				assert all(m in common.MATERIALS for m in o["materials"])
 	assert {"Terrain", "TerrainCollision", "Roads", "Sidewalks", "SidewalkCollision", "Paths", "Green"} <= names_seen
+	# Every entry has its kind; cell objects are named after kind and cell, with a far LOD per near cell.
+	for c in man["chunks"]:
+		kinds = {}
+		for o in c["objects"]:
+			assert o["kind"] in RENDER_OBJECTS + COLLISION_OBJECTS
+			if "cell" in o:
+				assert o["name"] == "%s_%d_%d" % (o["kind"], *o["cell"])
+			else:
+				assert o["name"] == o["kind"]
+			kinds.setdefault(o["kind"], set()).add(tuple(o.get("cell", (-1, -1))))
+		ratio = man["cell_sizes"]["BuildingsLod"] / man["cell_sizes"]["Buildings"]
+		for a, b in kinds.get("Buildings", ()):
+			assert (int(a // ratio), int(b // ratio)) in kinds["BuildingsLod"]
+	assert man["cell_sizes"] == {"Buildings": 64, "BuildingsLod": 64, "Trees": 64}
+	assert man["render"]["draw_distance_m"] > man["render"]["lod_distance_m"]
+	assert man["stats"]["lod"]["buildings"] == man["stats"]["buildings"]["count"]
 	assert any("tunnel" in w for w in man["warnings"])
 	assert man["stats"]["terrain"]["collision"]["max_deviation_from_drawn_m"] <= 0.05
 

@@ -32,6 +32,12 @@
 ##   spawn_points=<n>                fail if 0
 ##   spawn_hits=<n>                  fail if != spawn_points
 ##   spawn_max_drop=<metres>         largest distance from a spawn marker down to the ground
+##   render_script=<0|1>             map root runs game/world/generated_map.gd (old maps: 0)
+##   lod_far_cells=<n>               BuildingsLod_* meshes (drawn lod_distance..draw_distance)
+##   lod_near_cells=<n>              Buildings_* meshes
+##   lod_near_orphans=<n>            Buildings_* cells that neither follow a far cell nor stop
+##                                   at the draw distance; fail if > 0
+##   shadow_casters_flat=<n>         Terrain/Roads/Sidewalks/Paths/Green meshes casting shadows; fail if > 0
 ##   errors=<n>                      problems loading (missing map, no Chunks); fail if > 0
 ##   result=pass|fail
 ## Problems are also printed as "[MapProbe] problem: <text>" lines (not key=value).
@@ -167,8 +173,35 @@ func _probe(map_id: String, grid: float, min_ratio: float) -> bool:
 	if spawn_count == 0:
 		_problem("no spawn points")
 
+	# Rendering set-up (game/world/generated_map.gd; DESIGN.md "Rendering").
+	var scripted := map.has_method(&"configure")
+	var far_cells := 0
+	var near_cells := 0
+	var orphans := 0
+	var flat_casters := 0
+	for mesh: MeshInstance3D in chunks.find_children("*", "MeshInstance3D", true, false):
+		var kind := String(mesh.name).get_slice("_", 0)
+		if kind == "BuildingsLod":
+			far_cells += 1
+		elif kind == "Buildings" and String(mesh.name).contains("_"):
+			near_cells += 1
+			var parent := mesh.get_node_or_null(mesh.visibility_parent) if not mesh.visibility_parent.is_empty() else null
+			if not (parent is MeshInstance3D and String(parent.name).begins_with("BuildingsLod_")) \
+					and mesh.visibility_range_end <= 0.0:
+				orphans += 1
+				_problem("%s/%s has no far LOD parent and no draw distance" % [mesh.get_parent().name, mesh.name])
+		if scripted and kind in ["Terrain", "Roads", "Sidewalks", "Paths", "Green"] \
+				and mesh.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+			flat_casters += 1
+	_out("render_script", 1 if scripted else 0)
+	_out("lod_far_cells", far_cells)
+	_out("lod_near_cells", near_cells)
+	_out("lod_near_orphans", orphans)
+	_out("shadow_casters_flat", flat_casters)
+
 	var ok: bool = chunks.get_child_count() > 0 and without == 0 and stats.unresolved == 0 \
-			and stats.non_retro == 0 and ratio >= min_ratio and spawn_count > 0 and spawn_hits == spawn_count
+			and stats.non_retro == 0 and ratio >= min_ratio and spawn_count > 0 and spawn_hits == spawn_count \
+			and orphans == 0 and flat_casters == 0
 	return _finish(ok)
 
 

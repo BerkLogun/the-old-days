@@ -19,6 +19,9 @@ const DROP_RAY_LENGTH := 4.0
 # _ready (and may spawn players) before this node's _ready.
 var _spawn_points: Array[Node3D] = []
 var _local_player: Player
+# The in-game map, looked up on first use (see get_map_info).
+var _map_info: MapInfo
+var _map_info_checked := false
 
 @onready var _dropped_item_spawner: DroppedItemSpawner = $DroppedItemSpawner
 
@@ -80,6 +83,16 @@ func get_voice() -> VoiceService:
 func get_persistence() -> PersistenceService:
 	# Not an @onready var: players are spawned before this node's _ready.
 	return $Persistence as PersistenceService
+
+
+## The in-game map of this place (M key): the minimap of a generated map
+## (tools/mapgen) in this world, or null when there is none (the street).
+## Looked up once, on first use (the map is in place by then).
+func get_map_info() -> MapInfo:
+	if not _map_info_checked:
+		_map_info_checked = true
+		_map_info = MapInfo.find_in(self)
+	return _map_info
 
 
 ## Host only. Drops [param item_id] (in [param state]) from [param hand_position];

@@ -7,7 +7,8 @@ stays if anything fails):
 
 	generated_maps/<map_id>/
 		chunks/chunk_i_j.glb   (+ chunk_i_j.glb.import: Godot import options, see IMPORT_PARAMS)
-		map.tscn               root "GeneratedMap": Chunks/chunk_i_j at (i*S, 0, -j*S), SpawnPoints/SpawnN
+		map.tscn               root "GeneratedMap" (script game/world/generated_map.gd, metadata/render):
+		                       Chunks/chunk_i_j at (i*S, 0, -j*S), SpawnPoints/SpawnN
 		map.json               CRS, origin, bounds, sources + attribution, counts, sha256 of every file
 		features.json          per-feature provenance, estimated flags, chunks (compact)
 
@@ -47,6 +48,8 @@ DEM_ATTRIBUTION_DEFAULT = (
 	"Contains modified Copernicus DEM GLO-30 data (\u00a9 DLR e.V. 2010-2014 and \u00a9 Airbus Defence and "
 	"Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA)"
 )
+# Runtime set-up of the map (shadows, draw distance, building LODs): DESIGN.md "Rendering".
+MAP_SCRIPT = "res://game/world/generated_map.gd"
 # Godot import options written next to every chunk GLB (merged with the project's
 # importer defaults by Godot). LODs off: a simplified terrain LOD would poke through
 # the roads draped 3 cm above it.
@@ -163,14 +166,22 @@ def _transform(yaw: float, origin: tuple[float, float, float]) -> str:
 	return "Transform3D(%s)" % ", ".join(_num(v) for v in (*basis, *origin))
 
 
-def write_map_tscn(path: Path, map_id: str, meta: dict, chunks: list[dict], spawns: list[tuple]) -> None:
-	lines = ["[gd_scene load_steps=%d format=3]" % (len(chunks) + 1), ""]
+def write_map_tscn(path: Path, map_id: str, meta: dict, chunks: list[dict], spawns: list[tuple],
+		render: dict | None = None) -> None:
+	"""render: metadata/render for game/world/generated_map.gd (None = no script, no settings)."""
+	lines = ["[gd_scene load_steps=%d format=3]" % (len(chunks) + 1 + (render is not None)), ""]
+	if render is not None:
+		lines.append('[ext_resource type="Script" path="%s" id="0_map"]' % MAP_SCRIPT)
 	for n, c in enumerate(chunks):
 		lines.append('[ext_resource type="PackedScene" path="res://generated_maps/%s/chunks/%s.glb" id="%d_%s"]'
 			% (map_id, c["stem"], n + 1, c["stem"]))
 	lines += ["", '[node name="GeneratedMap" type="Node3D"]']
+	if render is not None:
+		lines.append('script = ExtResource("0_map")')
 	for key in ("map_id", "crs", "origin", "vertical_origin_m", "chunk_size"):
 		lines.append("metadata/%s = %s" % (key, _variant(meta[key])))
+	if render is not None:
+		lines.append("metadata/render = %s" % _variant(render))
 	lines += ["", '[node name="Chunks" type="Node3D" parent="."]']
 	for n, c in enumerate(chunks):
 		lines += ["", '[node name="%s" parent="Chunks" instance=ExtResource("%d_%s")]' % (c["stem"], n + 1, c["stem"]),
@@ -183,6 +194,13 @@ def write_map_tscn(path: Path, map_id: str, meta: dict, chunks: list[dict], spaw
 		lines += ["", '[node name="Spawn%d" type="Marker3D" parent="SpawnPoints"]' % (n + 1),
 			"transform = %s" % _transform(yaw, pos)]
 	path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def render_settings(manifest: dict) -> dict:
+	"""metadata/render of map.tscn: the manifest's render settings + cell sizes."""
+	render = dict(manifest.get("render") or {})
+	render["cells"] = {k: float(v) for k, v in sorted((manifest.get("cell_sizes") or {}).items())}
+	return render
 
 
 def write_import_file(glb: Path) -> None:
@@ -335,7 +353,7 @@ def run(cfg, godot_import: bool = True) -> Path:
 		crs = proc_data.get("crs") or getattr(cfg, "crs", "EPSG:32635")
 		vorigin = manifest.get("vertical_origin_m", proc_data.get("vertical_origin_m"))
 		meta = {"map_id": map_id, "crs": crs, "origin": origin, "vertical_origin_m": vorigin, "chunk_size": size}
-		write_map_tscn(tmp / "map.tscn", map_id, meta, chunk_info, spawns)
+		write_map_tscn(tmp / "map.tscn", map_id, meta, chunk_info, spawns, render_settings(manifest))
 
 		features = sorted(proc_data.get("features") or [], key=lambda f: f["id"])
 		compact = compact_features(features, {k: sorted(v) for k, v in feature_chunks.items()})
@@ -347,6 +365,13 @@ def run(cfg, godot_import: bool = True) -> Path:
 			"attribution": [OSM_ATTRIBUTION, _dem_attribution(source.get("dem") or {})],
 			"features": compact,
 		}, indent=None)
+		# In-game map image (mapgen/minimap.py, owned by the minimap work); optional until it lands.
+		try:
+			from . import minimap
+		except ImportError:
+			minimap = None
+		if minimap is not None:
+			minimap.write_minimap(cfg, proc_data, tmp)
 
 		bounds = manifest.get("bounds") or {}
 		b_lo = bounds.get("min")

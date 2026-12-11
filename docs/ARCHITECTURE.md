@@ -49,7 +49,9 @@ root
         ├── Hud                     follows the local player
         ├── ChatBox                 bottom-left chat, bound to World/Chat
         ├── MainMenu                only outside a session (and while connecting)
-        └── PauseMenu               only while Esc menu is open
+        ├── PauseMenu               only while Esc menu is open
+        └── MapView                 only while the map (M) is open; World.get_map_info()
+                                    (a generated map's minimap, docs/mapgen/DESIGN.md)
 ```
 
 `Main` owns the switching: main menu ⇄ world, the Esc menu, the HUD. It is the

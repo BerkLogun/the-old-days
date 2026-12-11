@@ -650,7 +650,13 @@ def run(cfg) -> dict:
 					f["props"]["has_parts"] = True
 
 	ordered = [features[k] for k in sorted(features)]
+	fit_stats = fit_road_widths(ordered, cfg)
 	stats = build_stats(ordered, cfg)
+	stats["roads"]["width_fit"] = fit_stats
+	if fit_stats["fitted"]:
+		log.info("process: %d of %d estimated road widths fitted to the buildings (median %.1f -> %.1f m, %d at the "
+			"%.1f m minimum)", fit_stats["fitted"], fit_stats["candidates"], fit_stats["width_before_median_m"],
+			fit_stats["width_after_median_m"], fit_stats["at_min_width"], cfg.roads.min_width_m)
 	stats["overlapping_buildings"] = _building_overlaps(ordered)
 	for f in ordered:
 		f.pop("_geom")
@@ -783,6 +789,166 @@ def build_stats(features: list[dict], cfg) -> dict:
 			for f in features if f["kind"] == "poi").items())),
 		"estimated": {"features": sum(1 for f in features if f["estimated"]), "props": dict(sorted(est_props.items()))},
 	}
+
+
+FIT_STEP_M = 1.0          # clearance samples along the centreline
+FIT_PERCENTILE = 10       # robust "narrowest" clearance per side (a few close corners don't count)
+FIT_MIN_SIDE_M = 0.5      # the surface always reaches this far to each side (covers the centreline)
+FITTED_SOURCE = "estimated:fitted_to_buildings"
+
+
+def _floor05(x: float) -> float:
+	return math.floor(x * 20.0 + 1e-6) / 20.0
+
+
+def fit_sides(free_l: float, free_r: float, est: float, min_w: float, res_l: float, res_r: float) -> tuple[float, float]:
+	"""(left, right) extent of the road surface from its centreline, fitted to the free
+	space to the facades on each side (`free_*` = clearance - building clearance; inf =
+	no building). Priorities: (1) at least min_w wide, (2) res_* left for a sidewalk on
+	that side, (3) the estimated width est, centred on the centreline unless one side
+	lacks room - then the surface shifts into the free side (the real street space; OSM
+	centrelines are often off-centre). Never wider than est; each side >= FIT_MIN_SIDE_M."""
+	room_l, room_r = free_l - res_l, free_r - res_r
+	if room_l + room_r >= est:
+		total = est
+		left = est / 2.0
+		if left > room_l:
+			left = room_l
+		elif est - left > room_r:
+			left = est - room_r
+		left = round(left * 20.0) / 20.0        # 5 cm steps; the total stays the estimate
+	elif room_l + room_r >= min_w:
+		left, right = _floor05(room_l), _floor05(room_r)
+		total = max(min_w, left + right)
+	else:
+		# Facades closer than min_w + sidewalks: sidewalks give way, the minimum road sits
+		# centred between the facades (the ground stage clips it where they are even closer).
+		total = min_w
+		left = round((min_w / 2.0 + (free_l - free_r) / 2.0) * 20.0) / 20.0
+	# Each side covers the centreline by FIT_MIN_SIDE_M (may shift, never widens past total).
+	left = min(max(FIT_MIN_SIDE_M, left), total - FIT_MIN_SIDE_M)
+	right = total - left
+	return round(left, 2), round(right, 2)
+
+
+def fit_road_widths(features: list[dict], cfg) -> dict:
+	"""Fit estimated road widths to the street space between the real footprints.
+
+	For every drawn road whose width is estimated (never `osm:width`): sample the
+	centreline every FIT_STEP_M, cast a perpendicular ray to each side and measure the
+	distance to the first solid footprint; the clearance of a side is the
+	FIT_PERCENTILE-th percentile of its samples (fewer than that share of samples with a
+	footprint within reach = open). Ignored: canopies and raised parts (the street passes
+	under them) and footprints the centreline itself runs through for >= PASSAGE_MIN_M
+	(passages / covered ways / data errors). `fit_sides` turns the two clearances (minus
+	roads.building_clearance_m) into the surface's extent left and right of the centreline.
+	Roads whose surface changes get width = left + right (<= the estimate), width_source
+	FITTED_SOURCE, `width_left`/`width_right`, `width_unfitted` (+ its source) and
+	`width_fit` (the measurements). Mutates the features; returns stats."""
+	import shapely
+	from shapely.strtree import STRtree
+
+	from .geometry.ground import PASSAGE_MIN_M, building_is_open_below, sidewalk_side, width_is_estimated
+
+	rc = cfg.roads
+	stats = {"enabled": bool(rc.fit_to_buildings), "candidates": 0, "fitted": 0, "narrowed": 0, "shifted_only": 0,
+		"kept_estimate": 0, "no_buildings_near": 0, "at_min_width": 0, "real_width": 0, "skipped_tunnel": 0}
+	if not rc.fit_to_buildings:
+		return stats
+	blds = [f for f in features if f["kind"] == "building" and not building_is_open_below(f["props"])]
+	geoms = [f["_geom"] for f in blds]
+	tree = STRtree(geoms) if geoms else None
+	include = set(rc.include)
+	clear = float(rc.building_clearance_m)
+	min_w = float(rc.min_width_m)
+	before, after = [], []
+	for f in features:
+		p = f["props"]
+		if f["kind"] != "road" or p.get("highway") not in include:
+			continue
+		if p.get("tunnel"):
+			stats["skipped_tunnel"] += 1
+			continue
+		if not width_is_estimated(p):
+			stats["real_width"] += 1
+			continue
+		lines = _parts(f["_geom"], 1)
+		if not lines:
+			continue
+		stats["candidates"] += 1
+		est = float(p["width"])
+		side = sidewalk_side(p)
+		reserve_l = float(rc.fit_sidewalk_min_m) if side in ("both", "left") else 0.0
+		reserve_r = float(rc.fit_sidewalk_min_m) if side in ("both", "right") else 0.0
+		reach = est + clear + max(reserve_l, reserve_r) + 1.0
+		near = [] if tree is None else sorted(int(i) for i in tree.query(f["_geom"], predicate="dwithin", distance=reach))
+		ignored, cand = [], []
+		for i in near:
+			inside = f["_geom"].intersection(geoms[i]).length
+			(ignored if inside >= PASSAGE_MIN_M else cand).append(i)
+		if not cand:
+			stats["no_buildings_near"] += 1
+			continue
+		obstacles = shapely.union_all([geoms[i] for i in cand])
+		shapely.prepare(obstacles)
+		dl, dr = [], []
+		for line in lines:
+			L = line.length
+			n = max(1, int(round(L / FIT_STEP_M)))
+			s = (np.arange(n) + 0.5) * (L / n)
+			pts = shapely.line_interpolate_point(line, s)
+			a = shapely.get_coordinates(shapely.line_interpolate_point(line, np.maximum(s - 0.5, 0.0)))
+			b = shapely.get_coordinates(shapely.line_interpolate_point(line, np.minimum(s + 0.5, L)))
+			t = b - a
+			tl = np.hypot(t[:, 0], t[:, 1])
+			ok = tl > 1e-9
+			if not ok.any():
+				continue
+			pts, a, t, tl = pts[ok], shapely.get_coordinates(pts[ok]), t[ok], tl[ok]
+			nl = np.column_stack([-t[:, 1], t[:, 0]]) / tl[:, None]   # left of travel
+			for sign, out in ((1.0, dl), (-1.0, dr)):
+				ends = a + sign * nl * reach
+				rays = shapely.linestrings(np.stack([a, ends], axis=1))
+				hit = shapely.intersection(rays, obstacles)
+				d = shapely.distance(pts, hit)
+				d = np.where(shapely.is_empty(hit) | ~np.isfinite(d), np.inf, d)
+				out.extend(d.tolist())
+		if not dl:
+			continue
+		cl = [float(np.percentile(np.minimum(d, reach), FIT_PERCENTILE)) for d in (dl, dr)]
+		free = [c - clear if c < reach - 1e-9 else math.inf for c in cl]
+		left, right = fit_sides(free[0], free[1], est, min_w, reserve_l, reserve_r)
+		new = round(left + right, 2)
+		if abs(left - right) < 1e-6 and new >= est - 1e-6:
+			stats["kept_estimate"] += 1
+			continue
+		at_min = new <= min_w + 1e-6
+		stats["fitted"] += 1
+		stats["narrowed" if new < est - 1e-6 else "shifted_only"] += 1
+		stats["at_min_width"] += int(at_min)
+		before.append(est)
+		after.append(new)
+		p["width_unfitted"] = num(est)
+		p["width_unfitted_source"] = p["width_source"]
+		p["width"] = num(new)
+		p["width_left"] = num(left)
+		p["width_right"] = num(right)
+		p["width_source"] = FITTED_SOURCE
+		p["width_fit"] = {
+			"clearance_left_m": num(cl[0]) if free[0] < math.inf else None,
+			"clearance_right_m": num(cl[1]) if free[1] < math.inf else None,
+			"percentile": FIT_PERCENTILE, "samples": len(dl), "reach_m": num(reach), "building_clearance_m": num(clear),
+			"sidewalk_reserve_m": [num(reserve_l), num(reserve_r)], "min_width_m": num(min_w), "at_min_width": at_min,
+			"ignored_buildings": [blds[i]["id"] for i in ignored],
+		}
+		if "width" not in f["estimated"]:
+			f["estimated"] = sorted(set(f["estimated"]) | {"width"})
+	if after:
+		stats["width_before_median_m"] = num(float(np.median(before)))
+		stats["width_after_median_m"] = num(float(np.median(after)))
+		stats["width_after_histogram"] = {f"{k}-{k + 1} m": c for k, c in
+			sorted(Counter(int(math.floor(w)) for w in after).items())}
+	return stats
 
 
 def _building_overlaps(ordered: list[dict]) -> list[dict]:

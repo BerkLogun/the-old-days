@@ -1,0 +1,613 @@
+{
+	"adapter": "Apple M2 Pro",
+	"average": {
+		"cpu_ms": 0.270579687374023,
+		"draw_calls": 95.65625,
+		"frame_ms": 1.52517369791667,
+		"frame_ms_worst_view": 2.01401666666667,
+		"gpu_ms": 0.0,
+		"objects": 95.65625,
+		"primitives": 65691.375,
+		"setup_ms": 0.00805703125000001,
+		"shadow_draw_calls": 0.0,
+		"shadow_objects": 0.0,
+		"shadow_primitives": 231881.8125
+	},
+	"camera_far": 300.0,
+	"experiments": {},
+	"frames": 120,
+	"game_viewport": [
+		426,
+		240
+	],
+	"map": "buca_prototype",
+	"memory": {
+		"buffer_mib": 10.2049674987793,
+		"nodes": 231.0,
+		"static_mib": 64.003867149353,
+		"texture_mib": 12.0091543197632,
+		"video_mib": 22.2141218185425
+	},
+	"views": [
+		{
+			"cpu_ms": 0.322416666646798,
+			"draw_calls": 133.0,
+			"frame_ms": 2.01401666666667,
+			"gpu_ms": 0.0,
+			"objects": 133.0,
+			"position": [
+				10.75,
+				-0.416999995708466,
+				13.25
+			],
+			"primitives": 90103.0,
+			"setup_ms": 0.00875,
+			"shadow_draw_calls": 0.0,
+			"shadow_objects": 0.0,
+			"shadow_primitives": 340694.0,
+			"view": "spawn_1_0"
+		},
+		{
+			"cpu_ms": 0.246466666584214,
+			"draw_calls": 75.0,
+			"frame_ms": 1.74983333333333,
+			"gpu_ms": 0.0,
+			"objects": 75.0,
+			"position": [
+				10.75,
+				-0.416999995708466,
+				13.25
+			],
+			"primitives": 47565.0,
+			"setup_ms": 0.00835833333333334,
+			"shadow_draw_calls": 0.0,
+			"shadow_objects": 0.0,
+			"shadow_primitives": 182964.0,
+			"view": "spawn_1_90"
+		},
+		{
+			"cpu_ms": 0.254174998775125,
+			"draw_calls": 84.0,
+			"frame_ms": 1.95445,
+			"gpu_ms": 0.0,
+			"objects": 84.0,
+			"position": [
+				10.75,
+				-0.416999995708466,
+				13.25
+			],
+			"primitives": 43695.0,
+			"setup_ms": 0.00849166666666667,
+			"shadow_draw_calls": 0.0,
+			"shadow_objects": 0.0,
+			"shadow_primitives": 168018.0,
+			"view": "spawn_1_180"
+		},
+		{
+			"cpu_ms": 0.292816666265329,
+			"draw_calls": 108.0,
+			"frame_ms": 1.6067,
+			"gpu_ms": 0.0,
+			"objects": 108.0,
+			"position": [
+				10.75,
+				-0.416999995708466,
+				13.25
+			],
+			"primitives": 84025.0,
+			"setup_ms": 0.00840000000000001,
+			"shadow_draw_calls": 0.0,
+			"shadow_objects": 0.0,
+			"shadow_primitives": 311653.0,
+			"view": "spawn_1_270"
+		},
+		{
+			"cpu_ms": 0.319466668367386,
+			"draw_calls": 127.0,
+			"frame_ms": 1.78729166666667,
+			"gpu_ms": 0.0,
+			"objects": 127.0,
+			"position": [
+				-5.75,
+				-1.82400000095367,
+				28.25
+			],
+			"primitives": 91163.0,
+			"setup_ms": 0.00810833333333334,
+			"shadow_draw_calls": 0.0,
+			"shadow_objects": 0.0,
+			"shadow_primitives": 307971.0,
+			"view": "spawn_2_0"
+		},
+		{
+			"cpu_ms": 0.281475000083447,
+			"draw_calls": 109.0,
+			"frame_ms": 1.71185833333333,
+			"gpu_ms": 0.0,
+			"objects": 109.0,
+			"position": [
+				-5.75,
+				-1.82400000095367,
+				28.25
+			],
+			"primitives": 74662.0,
+			"setup_ms": 0.00811666666666667,
+			"shadow_draw_calls": 0.0,
+			"shadow_objects": 0.0,
+			"shadow_primitives": 308573.0,
+			"view": "spawn_2_90"
+		},
+		{
+			"cpu_ms": 0.243158332506816,
+			"draw_calls": 67.0,
+			"frame_ms": 1.67204166666667,
+			"gpu_ms": 0.0,
+			"objects": 67.0,
+			"position": [
+				-5.75,
+				-1.82400000095367,
+				28.25
+			],
+			"primitives": 47203.0,
+			"setup_ms": 0.00821666666666667,
+			"shadow_draw_calls": 0.0,
+			"shadow_objects": 0.0,
+			"shadow_primitives": 181797.0,
+			"view": "spawn_2_180"
+		},
+		{
+			"cpu_ms": 0.27159166696171,
+			"draw_calls": 100.0,
+			"frame_ms": 1.32543333333333,
+			"gpu_ms": 0.0,
+			"objects": 100.0,
+			"position": [
+				-5.75,
+				-1.82400000095367,
+				28.25
+			],
+			"primitives": 65136.0,
+			"setup_ms": 0.00765000000000001,
+			"shadow_draw_calls": 0.0,
+			"shadow_objects": 0.0,
+			"shadow_primitives": 229018.0,
+			"view": "spawn_2_270"
+		},
+		{
+			"cpu_ms": 0.235983332867424,
+			"draw_calls": 77.0,
+			"frame_ms": 1.2809,
+			"gpu_ms": 0.0,
+			"objects": 77.0,
+			"position": [
+				11.75,
+				-1.6360000371933,
+				28.25
+			],
+			"primitives": 47565.0,
+			"setup_ms": 0.00773333333333334,
+			"shadow_draw_calls": 0.0,
+			"shadow_objects": 0.0,
+			"shadow_primitives": 184035.0,
+			"view": "spawn_3_0"
+		},
+		{
+			"cpu_ms": 0.260458332672715,
+			"draw_calls": 88.0,
+			"frame_ms": 1.22280833333333,
+			"gpu_ms": 0.0,
+			"objects": 88.0,
+			"position": [
+				11.75,
+				-1.6360000371933,
+				28.25
+			],
+			"primitives": 62625.0,
+			"setup_ms": 0.00795000000000001,
+			"shadow_draw_calls": 0.0,
+			"shadow_objects": 0.0,
+			"shadow_primitives": 198976.0,
+			"view": "spawn_3_90"
+		},
+		{
+			"cpu_ms": 0.324191667387883,
+			"draw_calls": 128.0,
+			"frame_ms": 1.906175,
+			"gpu_ms": 0.0,
+			"objects": 128.0,
+			"position": [
+				11.75,
+				-1.6360000371933,
+				28.25
+			],
+			"primitives": 90587.0,
+			"setup_ms": 0.00841666666666667,
+			"shadow_draw_calls": 0.0,
+			"shadow_objects": 0.0,
+			"shadow_primitives": 298441.0,
+			"view": "spawn_3_180"
+		},
+		{
+			"cpu_ms": 0.263616665328542,
+			"draw_calls": 94.0,
+			"frame_ms": 1.336725,
+			"gpu_ms": 0.0,
+			"objects": 94.0,
+			"position": [
+				11.75,
+				-1.6360000371933,
+				28.25
+			],
+			"primitives": 70966.0,
+			"setup_ms": 0.00791666666666667,
+			"shadow_draw_calls": 0.0,
+			"shadow_objects": 0.0,
+			"shadow_primitives": 265314.0,
+			"view": "spawn_3_270"
+		},
+		{
+			"cpu_ms": 0.324533333877722,
+			"draw_calls": 134.0,
+			"frame_ms": 1.80800833333333,
+			"gpu_ms": 0.0,
+			"objects": 134.0,
+			"position": [
+				25.25,
+				-0.354999989271164,
+				18.25
+			],
+			"primitives": 90747.0,
+			"setup_ms": 0.00825833333333334,
+			"shadow_draw_calls": 0.0,
+			"shadow_objects": 0.0,
+			"shadow_primitives": 301156.0,
+			"view": "spawn_4_0"
+		},
+		{
+			"cpu_ms": 0.244099998722474,
+			"draw_calls": 71.0,
+			"frame_ms": 1.54233333333333,
+			"gpu_ms": 0.0,
+			"objects": 71.0,
+			"position": [
+				25.25,
+				-0.354999989271164,
+				18.25
+			],
+			"primitives": 47565.0,
+			"setup_ms": 0.00771666666666667,
+			"shadow_draw_calls": 0.0,
+			"shadow_objects": 0.0,
+			"shadow_primitives": 176764.0,
+			"view": "spawn_4_90"
+		},
+		{
+			"cpu_ms": 0.237266666069627,
+			"draw_calls": 81.0,
+			"frame_ms": 1.25808333333333,
+			"gpu_ms": 0.0,
+			"objects": 81.0,
+			"position": [
+				25.25,
+				-0.354999989271164,
+				18.25
+			],
+			"primitives": 43427.0,
+			"setup_ms": 0.00748333333333334,
+			"shadow_draw_calls": 0.0,
+			"shadow_objects": 0.0,
+			"shadow_primitives": 167790.0,
+			"view": "spawn_4_180"
+		},
+		{
+			"cpu_ms": 0.270283334578077,
+			"draw_calls": 97.0,
+			"frame_ms": 1.16314166666667,
+			"gpu_ms": 0.0,
+			"objects": 97.0,
+			"position": [
+				25.25,
+				-0.354999989271164,
+				18.25
+			],
+			"primitives": 67237.0,
+			"setup_ms": 0.00775833333333334,
+			"shadow_draw_calls": 0.0,
+			"shadow_objects": 0.0,
+			"shadow_primitives": 239216.0,
+			"view": "spawn_4_270"
+		},
+		{
+			"cpu_ms": 0.283741667494178,
+			"draw_calls": 107.0,
+			"frame_ms": 1.454475,
+			"gpu_ms": 0.0,
+			"objects": 107.0,
+			"position": [
+				16.25,
+				2.22499990463257,
+				-33.75
+			],
+			"primitives": 68005.0,
+			"setup_ms": 0.00837500000000001,
+			"shadow_draw_calls": 0.0,
+			"shadow_objects": 0.0,
+			"shadow_primitives": 279386.0,
+			"view": "spawn_5_0"
+		},
+		{
+			"cpu_ms": 0.316416667153438,
+			"draw_calls": 127.0,
+			"frame_ms": 1.36566666666667,
+			"gpu_ms": 0.0,
+			"objects": 127.0,
+			"position": [
+				16.25,
+				2.22499990463257,
+				-33.75
+			],
+			"primitives": 90780.0,
+			"setup_ms": 0.00798333333333334,
+			"shadow_draw_calls": 0.0,
+			"shadow_objects": 0.0,
+			"shadow_primitives": 300265.0,
+			"view": "spawn_5_90"
+		},
+		{
+			"cpu_ms": 0.246983333304524,
+			"draw_calls": 82.0,
+			"frame_ms": 1.3643,
+			"gpu_ms": 0.0,
+			"objects": 82.0,
+			"position": [
+				16.25,
+				2.22499990463257,
+				-33.75
+			],
+			"primitives": 61128.0,
+			"setup_ms": 0.00781666666666667,
+			"shadow_draw_calls": 0.0,
+			"shadow_objects": 0.0,
+			"shadow_primitives": 197601.0,
+			"view": "spawn_5_180"
+		},
+		{
+			"cpu_ms": 0.259891666347782,
+			"draw_calls": 91.0,
+			"frame_ms": 1.481125,
+			"gpu_ms": 0.0,
+			"objects": 91.0,
+			"position": [
+				16.25,
+				2.22499990463257,
+				-33.75
+			],
+			"primitives": 44923.0,
+			"setup_ms": 0.00841666666666667,
+			"shadow_draw_calls": 0.0,
+			"shadow_objects": 0.0,
+			"shadow_primitives": 233618.0,
+			"view": "spawn_5_270"
+		},
+		{
+			"cpu_ms": 0.314191666990519,
+			"draw_calls": 129.0,
+			"frame_ms": 1.87494166666667,
+			"gpu_ms": 0.0,
+			"objects": 129.0,
+			"position": [
+				-4.75,
+				0.950999975204468,
+				-40.75
+			],
+			"primitives": 90940.0,
+			"setup_ms": 0.00851666666666667,
+			"shadow_draw_calls": 0.0,
+			"shadow_objects": 0.0,
+			"shadow_primitives": 315950.0,
+			"view": "spawn_6_0"
+		},
+		{
+			"cpu_ms": 0.257341665277878,
+			"draw_calls": 95.0,
+			"frame_ms": 1.442125,
+			"gpu_ms": 0.0,
+			"objects": 95.0,
+			"position": [
+				-4.75,
+				0.950999975204468,
+				-40.75
+			],
+			"primitives": 66747.0,
+			"setup_ms": 0.00797500000000001,
+			"shadow_draw_calls": 0.0,
+			"shadow_objects": 0.0,
+			"shadow_primitives": 242985.0,
+			"view": "spawn_6_90"
+		},
+		{
+			"cpu_ms": 0.245483333369096,
+			"draw_calls": 83.0,
+			"frame_ms": 1.119575,
+			"gpu_ms": 0.0,
+			"objects": 83.0,
+			"position": [
+				-4.75,
+				0.950999975204468,
+				-40.75
+			],
+			"primitives": 44923.0,
+			"setup_ms": 0.00782500000000001,
+			"shadow_draw_calls": 0.0,
+			"shadow_objects": 0.0,
+			"shadow_primitives": 172908.0,
+			"view": "spawn_6_180"
+		},
+		{
+			"cpu_ms": 0.265874999761581,
+			"draw_calls": 97.0,
+			"frame_ms": 1.2914,
+			"gpu_ms": 0.0,
+			"objects": 97.0,
+			"position": [
+				-4.75,
+				0.950999975204468,
+				-40.75
+			],
+			"primitives": 68345.0,
+			"setup_ms": 0.00799166666666667,
+			"shadow_draw_calls": 0.0,
+			"shadow_objects": 0.0,
+			"shadow_primitives": 276017.0,
+			"view": "spawn_6_270"
+		},
+		{
+			"cpu_ms": 0.250691666702429,
+			"draw_calls": 74.0,
+			"frame_ms": 1.6693,
+			"gpu_ms": 0.0,
+			"objects": 74.0,
+			"position": [
+				18.25,
+				-2.5550000667572,
+				42.25
+			],
+			"primitives": 47565.0,
+			"setup_ms": 0.00797500000000001,
+			"shadow_draw_calls": 0.0,
+			"shadow_objects": 0.0,
+			"shadow_primitives": 183405.0,
+			"view": "spawn_7_0"
+		},
+		{
+			"cpu_ms": 0.248774998635054,
+			"draw_calls": 80.0,
+			"frame_ms": 1.54785833333333,
+			"gpu_ms": 0.0,
+			"objects": 80.0,
+			"position": [
+				18.25,
+				-2.5550000667572,
+				42.25
+			],
+			"primitives": 62625.0,
+			"setup_ms": 0.00770833333333334,
+			"shadow_draw_calls": 0.0,
+			"shadow_objects": 0.0,
+			"shadow_primitives": 157294.0,
+			"view": "spawn_7_90"
+		},
+		{
+			"cpu_ms": 0.310391665746768,
+			"draw_calls": 123.0,
+			"frame_ms": 1.73060833333333,
+			"gpu_ms": 0.0,
+			"objects": 123.0,
+			"position": [
+				18.25,
+				-2.5550000667572,
+				42.25
+			],
+			"primitives": 91323.0,
+			"setup_ms": 0.00778333333333334,
+			"shadow_draw_calls": 0.0,
+			"shadow_objects": 0.0,
+			"shadow_primitives": 272662.0,
+			"view": "spawn_7_180"
+		},
+		{
+			"cpu_ms": 0.268525001034141,
+			"draw_calls": 92.0,
+			"frame_ms": 1.75194166666667,
+			"gpu_ms": 0.0,
+			"objects": 92.0,
+			"position": [
+				18.25,
+				-2.5550000667572,
+				42.25
+			],
+			"primitives": 70966.0,
+			"setup_ms": 0.00840000000000001,
+			"shadow_draw_calls": 0.0,
+			"shadow_objects": 0.0,
+			"shadow_primitives": 247613.0,
+			"view": "spawn_7_270"
+		},
+		{
+			"cpu_ms": 0.200375000511607,
+			"draw_calls": 36.0,
+			"frame_ms": 1.235925,
+			"gpu_ms": 0.0,
+			"objects": 36.0,
+			"position": [
+				52.75,
+				0.871999979019165,
+				24.25
+			],
+			"primitives": 23532.0,
+			"setup_ms": 0.00785833333333334,
+			"shadow_draw_calls": 0.0,
+			"shadow_objects": 0.0,
+			"shadow_primitives": 90608.0,
+			"view": "spawn_8_0"
+		},
+		{
+			"cpu_ms": 0.232108332713445,
+			"draw_calls": 77.0,
+			"frame_ms": 1.17739166666667,
+			"gpu_ms": 0.0,
+			"objects": 77.0,
+			"position": [
+				52.75,
+				0.871999979019165,
+				24.25
+			],
+			"primitives": 43333.0,
+			"setup_ms": 0.00772500000000001,
+			"shadow_draw_calls": 0.0,
+			"shadow_objects": 0.0,
+			"shadow_primitives": 167508.0,
+			"view": "spawn_8_90"
+		},
+		{
+			"cpu_ms": 0.302933334062497,
+			"draw_calls": 114.0,
+			"frame_ms": 1.43510833333333,
+			"gpu_ms": 0.0,
+			"objects": 114.0,
+			"position": [
+				52.75,
+				0.871999979019165,
+				24.25
+			],
+			"primitives": 91163.0,
+			"setup_ms": 0.00809166666666667,
+			"shadow_draw_calls": 0.0,
+			"shadow_objects": 0.0,
+			"shadow_primitives": 236176.0,
+			"view": "spawn_8_180"
+		},
+		{
+			"cpu_ms": 0.262824999168515,
+			"draw_calls": 81.0,
+			"frame_ms": 1.52401666666667,
+			"gpu_ms": 0.0,
+			"objects": 81.0,
+			"position": [
+				52.75,
+				0.871999979019165,
+				24.25
+			],
+			"primitives": 71555.0,
+			"setup_ms": 0.00805833333333334,
+			"shadow_draw_calls": 0.0,
+			"shadow_objects": 0.0,
+			"shadow_primitives": 183842.0,
+			"view": "spawn_8_270"
+		}
+	],
+	"window": [
+		1280.0,
+		720.0
+	]
+}

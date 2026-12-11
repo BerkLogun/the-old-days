@@ -113,7 +113,9 @@ class ObjData:
 	def __init__(self, name: str, entry: dict, arrays: dict, offset: tuple[float, float]):
 		self.name = name
 		self.entry = entry
-		self.collision = bool(entry.get("collision", name in COLLISION_OBJECTS))
+		# Render objects split into cells are named f"{kind}_{a}_{b}"; old manifests have no kind.
+		self.kind = str(entry.get("kind") or name)
+		self.collision = bool(entry.get("collision", self.kind in COLLISION_OBJECTS))
 		self.materials = list(entry.get("materials") or [])
 		self.v = arrays.get("v")
 		self.f = arrays.get("f")
@@ -222,11 +224,12 @@ class MapData:
 	def features_of(self, *kinds: str) -> list[dict]:
 		return [f for f in self.features if f.get("kind") in kinds]
 
-	def objects(self, name: str):
+	def objects(self, kind: str):
+		"""(chunk, object) for every well-formed object of this kind (all cells)."""
 		for ch in self.chunks:
-			o = ch.objects.get(name)
-			if o is not None and o.ok:
-				yield ch, o
+			for o in ch.objects.values():
+				if o.kind == kind and o.ok:
+					yield ch, o
 
 	def cached(self, key: str, fn: Callable[[], Any]) -> Any:
 		if key not in self._cache:
@@ -281,7 +284,10 @@ class MapData:
 			if not polys:
 				return None
 			geoms = np.concatenate(polys)
-			return shapely.union_all(geoms, grid_size=0.005)
+			# Weld hairline cracks (< 1 cm) the 5 mm snapping leaves between neighbouring
+			# triangles; without it one road network counted as several pieces.
+			u = shapely.union_all(geoms, grid_size=0.005)
+			return u.buffer(0.01, join_style="mitre").buffer(-0.01, join_style="mitre")
 		return self.cached("union:" + name, build)
 
 	def roof_triangles(self):
@@ -688,13 +694,13 @@ def check_bounds(d: MapData) -> Check:
 			mn, mx = v.min(axis=0), v.max(axis=0)
 			allmin = np.minimum(allmin, mn)
 			allmax = np.maximum(allmax, mx)
-			r = per_obj.setdefault(name, {"min": mn.copy(), "max": mx.copy()})
+			r = per_obj.setdefault(o.kind, {"min": mn.copy(), "max": mx.copy()})
 			r["min"] = np.minimum(r["min"], mn)
 			r["max"] = np.maximum(r["max"], mx)
 			over = max(lim[0] - mn[0], lim[1] - mn[1], mx[0] - lim[2], mx[1] - lim[3])
 			if over > 0:
 				overflow.append(f"{ch.stem}/{name} {over:.1f} m outside")
-			if name in CLIPPED_OBJECTS:
+			if o.kind in CLIPPED_OBJECTS:
 				cl = np.asarray(o.v, dtype=np.float64)[finite]
 				co = max(-cl[:, 0].min(), -cl[:, 1].min(), cl[:, 0].max() - S, cl[:, 1].max() - S)
 				if co > 0.01:
@@ -1303,6 +1309,114 @@ def check_roads(d: MapData) -> Check:
 	return Check("road_connectivity", WARN if warns else PASS, msg + ("; " + "; ".join(warns) if warns else ""), values)
 
 
+ROAD_BUILDING_TOL_M2 = 0.5      # per building: generated walkable surface allowed inside its footprint
+OVERLAP_SURFACES = ("Roads", "Paths", "Sidewalks")
+
+
+def check_road_building_overlap(d: MapData) -> Check:
+	"""Generated Roads/Paths/Sidewalks surface inside the source building footprints.
+
+	Excluded: canopies and raised parts (streets pass under them) and footprints a drawn
+	road/path centreline runs through (passages). Overlap inside a real mapped shape
+	(osm:width road/path, mapped path/road polygon) is a source conflict: a warning."""
+	import shapely
+	from shapely.geometry import shape
+	from shapely.strtree import STRtree
+
+	from .geometry.ground import CANOPY_BUILDINGS, PASSAGE_MIN_M
+
+	name = "road_building_overlap"
+	blds = [f for f in d.features_of("building") if f.get("geometry")]
+	surfaces = {o: d.surface_union(o) for o in OVERLAP_SURFACES}
+	surfaces = {o: g for o, g in surfaces.items() if g is not None and not g.is_empty}
+	if not blds or not surfaces:
+		return Check(name, SKIP, "no buildings or no generated road/path surfaces")
+	include = set(_cfg(d.cfg, "roads.include", []) or [])
+	lines, real = [], []
+	for f in d.features_of("road", "path"):
+		p = f.get("props") or {}
+		if not f.get("geometry") or p.get("tunnel") or (include and p.get("highway") not in include):
+			continue
+		g = shape(f["geometry"])
+		if g.geom_type in ("Polygon", "MultiPolygon") or p.get("area"):
+			real.append(g)
+			continue
+		lines.extend(_iter_lines(g))
+		if p.get("width") and not str(p.get("width_source") or "estimated").startswith("estimated"):
+			real.append(g.buffer(float(p["width"]) / 2.0 + 0.05, cap_style="flat"))
+	real_union = shapely.union_all(real) if real else None
+	line_tree = STRtree(lines) if lines else None
+	totals = {o: 0.0 for o in surfaces}
+	checked, fps, open_below, passages = [], [], [], []
+	for f in blds:
+		p = f.get("props") or {}
+		fp = shape(f["geometry"])
+		if not fp.is_valid:
+			fp = shapely.make_valid(fp)
+		try:
+			raised = float(p.get("min_height") or 0.0) > 0.0
+		except (TypeError, ValueError):
+			raised = False
+		if raised or str(p.get("building") or "") in CANOPY_BUILDINGS:
+			open_below.append(f["id"])
+			continue
+		if line_tree is not None and any(lines[int(i)].intersection(fp).length >= PASSAGE_MIN_M
+				for i in line_tree.query(fp, predicate="intersects")):
+			passages.append(f["id"])
+			continue
+		checked.append(f)
+		fps.append(fp)
+	# One overlay per surface, then the (small) pieces are shared out among the footprints.
+	fp_tree = STRtree(fps) if fps else None
+	per_b: dict[int, dict] = {}
+	pieces_b: dict[int, list] = {}
+	if fps:
+		fp_union = shapely.union_all(fps)
+		for o, g in surfaces.items():
+			inter = shapely.intersection(g, fp_union)
+			for piece in shapely.get_parts(np.asarray([inter])):
+				if piece.area <= 0:
+					continue
+				for k in fp_tree.query(piece, predicate="intersects"):
+					k = int(k)
+					x = piece.intersection(fps[k])
+					if x.area > 0:
+						per_b.setdefault(k, {})[o] = per_b.get(k, {}).get(o, 0.0) + x.area
+						pieces_b.setdefault(k, []).append(x)
+						totals[o] += x.area
+	rows = []
+	for k in sorted(per_b):
+		f, per, inter_all = checked[k], per_b[k], pieces_b[k]
+		total = sum(per.values())
+		explained = 0.0
+		if real_union is not None and inter_all:
+			explained = min(total, shapely.union_all(inter_all).intersection(real_union).area)
+		rows.append({"id": f["id"], "area_m2": total, "unexplained_m2": total - explained, **{o: v for o, v in per.items()}})
+	bad = [r for r in rows if r["unexplained_m2"] > ROAD_BUILDING_TOL_M2]
+	conflicts = [r for r in rows if r["unexplained_m2"] <= ROAD_BUILDING_TOL_M2 and r["area_m2"] > ROAD_BUILDING_TOL_M2]
+	values = {
+		"buildings": len(blds), "tolerance_m2_per_building": ROAD_BUILDING_TOL_M2,
+		"overlap_m2": {o: _round(v, 2) for o, v in totals.items()},
+		"overlap_total_m2": _round(sum(totals.values()), 2),
+		"buildings_touched": sum(1 for r in rows if r["area_m2"] > 0.01),
+		"buildings_over_tolerance": len(bad), "source_conflicts": len(conflicts),
+		"max_building_m2": _round(max((r["area_m2"] for r in rows), default=0.0), 3),
+		"worst": [{k: (_round(v, 2) if isinstance(v, float) else v) for k, v in r.items()}
+			for r in sorted(rows, key=lambda r: -r["unexplained_m2"])[:10]],
+		"excluded_open_below": open_below[:20], "excluded_passages": passages[:20],
+		"source_conflict_ids": [r["id"] for r in conflicts][:20],
+	}
+	msg = (f"{sum(totals.values()):.2f} m2 of road/path/sidewalk surface inside {values['buildings_touched']} of "
+		f"{len(blds)} building footprints (max {values['max_building_m2']:.2f} m2 per building)")
+	if bad:
+		return Check(name, FAIL, msg + f"; {len(bad)} buildings over {ROAD_BUILDING_TOL_M2} m2: "
+			+ ", ".join(r["id"] for r in sorted(bad, key=lambda r: -r["unexplained_m2"])[:5]), values)
+	if conflicts:
+		return Check(name, WARN, msg + f"; {len(conflicts)} only where a real mapped width/shape meets a footprint "
+			"(source conflict, kept as mapped)", values)
+	return Check(name, PASS, msg, values)
+
+
 def check_terrain_alignment(d: MapData) -> Check:
 	surf = d.terrain_surface()
 	if surf is None:
@@ -1379,8 +1493,8 @@ def check_mesh_validity(d: MapData) -> Check:
 		for name, o in ch.objects.items():
 			where = f"{ch.stem}/{name}"
 			totals["objects"] += 1
-			if name not in RENDER_OBJECTS and name not in COLLISION_OBJECTS:
-				warns.append(f"{where}: unknown object name")
+			if o.kind not in RENDER_OBJECTS and o.kind not in COLLISION_OBJECTS:
+				warns.append(f"{where}: unknown object kind {o.kind!r}")
 			if not o.ok:
 				fails.append(f"{where}: missing or malformed v/f arrays")
 				continue
@@ -1404,7 +1518,7 @@ def check_mesh_validity(d: MapData) -> Check:
 			unused = nv - len(np.unique(f)) if nf else nv
 			totals["degenerate"] += deg
 			totals["unused_vertices"] += unused
-			r = per.setdefault(name, {"objects": 0, "vertices": 0, "triangles": 0, "degenerate": 0, "unused_vertices": 0})
+			r = per.setdefault(o.kind, {"objects": 0, "vertices": 0, "triangles": 0, "degenerate": 0, "unused_vertices": 0})
 			r["objects"] += 1
 			r["vertices"] += nv
 			r["triangles"] += nf
@@ -1425,10 +1539,21 @@ def check_mesh_validity(d: MapData) -> Check:
 				elif len(o.materials) > 1:
 					fails.append(f"{where}: {len(o.materials)} materials but no per-face m")
 		# collision twins
+		kinds_here = {o.kind for o in ch.objects.values()}
 		for render, (coll, required) in COLLISION_TWINS.items():
-			ro = ch.objects.get(render)
-			if ro is not None and ro.ok and len(ro.f) and coll not in ch.objects:
+			has_render = any(o.kind == render and o.ok and len(o.f) for o in ch.objects.values())
+			if has_render and coll not in kinds_here:
 				(fails if required else warns).append(f"{ch.stem}: {render} without {coll}")
+	# Far LOD: every building drawn in detail should also be in some BuildingsLod object.
+	lod_ids = {i for ch in d.chunks for o in ch.objects.values() if o.kind == "BuildingsLod"
+		for i in (o.entry.get("feature_ids") or [])}
+	if any(o.kind == "BuildingsLod" for ch in d.chunks for o in ch.objects.values()):
+		near_ids = {i for ch in d.chunks for o in ch.objects.values() if o.kind == "Buildings"
+			for i in (o.entry.get("feature_ids") or [])}
+		missing_lod = sorted(near_ids - lod_ids)
+		totals["buildings_without_lod"] = len(missing_lod)
+		if missing_lod:
+			warns.append(f"{len(missing_lod)} buildings have no far LOD (e.g. {', '.join(missing_lod[:5])})")
 	if totals["degenerate"]:
 		warns.append(f"{totals['degenerate']} degenerate triangles (area < 1e-6 m2): "
 			+ ", ".join(f"{k} {v['degenerate']}" for k, v in sorted(per.items()) if v["degenerate"]))
@@ -1827,6 +1952,7 @@ CHECKS: list[tuple[str, Callable[[MapData], Check]]] = [
 	("geometry_validity", check_geometry),
 	("building_footprints", check_footprints),
 	("road_connectivity", check_roads),
+	("road_building_overlap", check_road_building_overlap),
 	("terrain_alignment", check_terrain_alignment),
 	("mesh_validity", check_mesh_validity),
 	("materials", check_materials),

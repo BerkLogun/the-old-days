@@ -255,6 +255,10 @@ def test_output_files(exported):
 	assert (common.map_work_dir(MAP_ID) / "blender" / "chunk_1_-1.blend").is_file()
 	tscn = (out / "map.tscn").read_text()
 	assert '[node name="GeneratedMap" type="Node3D"]' in tscn
+	# Runtime rendering set-up (DESIGN.md "Rendering").
+	assert '[ext_resource type="Script" path="res://game/world/generated_map.gd" id="0_map"]' in tscn
+	assert 'script = ExtResource("0_map")' in tscn and "metadata/render = {" in tscn
+	assert (common.PROJECT_ROOT / "game" / "world" / "generated_map.gd").is_file()
 	assert '[node name="chunk_1_-1" parent="Chunks"' in tscn
 	assert "transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 32, 0, 32)" in tscn
 	assert tscn.count('type="Marker3D" parent="SpawnPoints"') == 4

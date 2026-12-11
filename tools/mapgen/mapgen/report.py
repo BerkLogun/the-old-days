@@ -107,7 +107,8 @@ def mesh_counts(d) -> dict:
 		for name, o in ch.objects.items():
 			nv = len(o.v) if o.ok else int(o.entry.get("vertices", 0))
 			nf = len(o.f) if o.ok else int(o.entry.get("triangles", 0))
-			r = per.setdefault(name, {"collision": o.collision, "meshes": 0, "vertices": 0, "triangles": 0})
+			kind = o.entry.get("kind") or name   # render cells "<kind>_<a>_<b>" count under their kind
+			r = per.setdefault(kind, {"collision": o.collision, "meshes": 0, "vertices": 0, "triangles": 0})
 			r["meshes"] += 1
 			r["vertices"] += nv
 			r["triangles"] += nf
@@ -179,6 +180,15 @@ def output_sizes(out_dir: Path) -> dict:
 		"glb_bytes": sum(v for k, v in files.items() if k.endswith(".glb"))}
 
 
+def _width_fit(d, ground: dict) -> dict:
+	"""process.fit_road_widths stats (stats.json roads.width_fit) + the ground stage's clipping."""
+	st = (d.stats or {}).get("roads", {}) if isinstance(d.stats, dict) else {}
+	out = dict((st or {}).get("width_fit") or {})
+	if out:
+		out["roads_clipped_by_buildings_m2"] = ground.get("roads_clipped_by_buildings_m2")
+	return out
+
+
 def build_report(d, checks: list, probe: dict, ok: bool) -> dict:
 	from .validate import _jsonable
 	by = {c.name: c for c in checks}
@@ -231,6 +241,7 @@ def build_report(d, checks: list, probe: dict, ok: bool) -> dict:
 			"building_heights": {"source": b.get("by_height_class", {}).get("real", 0) + b.get("by_height_class", {}).get("levels", 0),
 				"estimated": b.get("by_height_class", {}).get("estimated", 0)},
 			"road_widths": {"source": r.get("segments", 0) - est_w, "estimated": est_w},
+			"road_width_fit": _width_fit(d, ground),
 			"sidewalks": {"source": 0, "estimated_triangles": sidewalk_tris,
 				"roads_with_sidewalks": ground.get("sidewalk_roads"),
 				"roads_with_sidewalks_assumed": ground.get("sidewalk_roads_assumed"),
@@ -327,6 +338,12 @@ def to_markdown(rep: dict) -> str:
 	ev = rep.get("estimated_vs_source") or {}
 	lines.append(f"| Building heights | {ev.get('building_heights', {}).get('source')} | {ev.get('building_heights', {}).get('estimated')} |")
 	lines.append(f"| Road widths | {ev.get('road_widths', {}).get('source')} | {ev.get('road_widths', {}).get('estimated')} |")
+	wf = ev.get("road_width_fit") or {}
+	if wf.get("enabled"):
+		lines.append(f"| Road widths fitted to buildings | - | {wf.get('fitted', 0)} of {wf.get('candidates', 0)} estimated "
+			f"({wf.get('narrowed', 0)} narrowed, {wf.get('shifted_only', 0)} only shifted off-centre, {wf.get('at_min_width', 0)} at the "
+			f"minimum; median {wf.get('width_before_median_m')} -> {wf.get('width_after_median_m')} m; "
+			f"{wf.get('roads_clipped_by_buildings_m2', 0)} m2 more clipped at facades) |")
 	sw = ev.get("sidewalks", {})
 	lines.append(f"| Sidewalks | 0 | all ({sw.get('estimated_triangles')} triangles; beside {sw.get('roads_with_sidewalks')} roads, "
 		f"{sw.get('roads_with_sidewalks_assumed')} of them without a sidewalk tag) |")

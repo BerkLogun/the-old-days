@@ -43,6 +43,7 @@ MATERIALS = {
 	"M_MapRoof": "flat roofs (retro_world)",
 	"M_MapFacade": "building walls, facade atlas with authored UVs (retro_model)",
 	"M_MapTree": "tree trunk + canopy atlas (retro_model)",
+	"M_MapFacadeFar": "far building LOD walls, storey bands per plaster colour (retro_model, geometry/lod.py)",
 }
 
 log = logging.getLogger("mapgen")

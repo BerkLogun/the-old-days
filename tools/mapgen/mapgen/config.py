@@ -99,6 +99,12 @@ class RoadsConfig:
 	curb_height_m: float = 0.10
 	surface_offset_m: float = 0.03
 	include: list[str] = field(default_factory=lambda: list(ROAD_INCLUDE))
+	# Estimated widths are fitted to the street space between the real building footprints
+	# (process stage) and estimated road/path surfaces never run into a building (ground stage).
+	fit_to_buildings: bool = True
+	min_width_m: float = 3.0               # a fitted road never gets narrower than this
+	building_clearance_m: float = 0.2      # gap kept between an estimated road surface and a facade
+	fit_sidewalk_min_m: float = 1.0        # room kept for each sidewalk before the road keeps its estimate
 
 
 @dataclass
@@ -296,6 +302,11 @@ def _validate(cfg: MapConfig) -> None:
 		_num(getattr(r, k), f"roads.{k}", positive=True)
 	_num(r.curb_height_m, "roads.curb_height_m", nonneg=True)
 	_num(r.surface_offset_m, "roads.surface_offset_m", nonneg=True)
+	if not isinstance(r.fit_to_buildings, bool):
+		raise StageError("config roads.fit_to_buildings: expected true/false")
+	_num(r.min_width_m, "roads.min_width_m", positive=True)
+	_num(r.building_clearance_m, "roads.building_clearance_m", nonneg=True)
+	_num(r.fit_sidewalk_min_m, "roads.fit_sidewalk_min_m", nonneg=True)
 	if r.curb_height_m > 0.10:
 		raise StageError(f"config roads.curb_height_m: must be <= 0.10 so the player can step up, got {r.curb_height_m}")
 	if not isinstance(r.include, list) or not all(isinstance(x, str) for x in r.include):

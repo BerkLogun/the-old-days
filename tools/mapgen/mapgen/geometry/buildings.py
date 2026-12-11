@@ -20,7 +20,11 @@ Geometry (DESIGN.md Stage 3 "Buildings"):
   drops 2 m or more below the ground floor (slopes), that bay shows exposed basement
   storeys (grilled windows) instead of a tall stone wall. Balcony bays get a real
   1 m deep balcony box (the module's painted parapet on its front; glazed-in balconies
-  are a full-storey box), never at concave corners or towards a nearby building.
+  are a full-storey box), never at concave corners or towards a nearby building; a box
+  that would hit a building or hang lower than BALCONY_MIN_CLEARANCE_M over a road,
+  sidewalk or path becomes a plain window instead.
+- Wall quads hidden by an adjoining building (party walls, PARTY_GAP_M) are left out of
+  the render mesh; the collision prism keeps every wall.
 - Flat roof triangulated with a constrained Delaunay triangulation, 0.2 m parapet
   with a coping round it. Apartment roofs carry a few solar water heaters (decoration,
   like the curtains: not a geographic claim; counted in stats).
@@ -66,6 +70,16 @@ BALCONY_DEPTH = 1.0
 BASEMENT_MIN_DROP_M = 2.0
 BALCONY_INSET = 0.12          # each side, so neighbouring balconies don't touch
 BALCONY_PARAPET_PX = 15       # the painted parapet + slab band: the bottom 15 of 32 module rows
+BALCONY_MIN_CLEARANCE_M = 2.5  # a balcony box over a road/sidewalk/path never hangs lower than this
+# Hidden party walls: a wall quad is dropped from the render mesh (never from the collision
+# prism) when another solid building covers the whole quad - every sample point PARTY_GAP_M in
+# front of the bay lies in a neighbour whose walls span the quad's height. Touching/overlapping
+# neighbours (within PARTY_TOUCH_M) hide it from both sides; across a real slit (up to
+# PARTY_GAP_M) only one of the two walls is dropped (the building with the larger id), so the
+# slit still shows a wall instead of the sky.
+PARTY_GAP_M = 0.3
+PARTY_TOUCH_M = 0.05
+PARTY_SAMPLES = (0.0, 0.25, 0.5, 0.75, 1.0)
 
 MAIN_ROADS = {"motorway", "trunk", "primary", "secondary", "tertiary", "motorway_link", "trunk_link",
 	"primary_link", "secondary_link", "tertiary_link"}
@@ -381,6 +395,58 @@ class Surroundings:
 			if self.road_main[i]:
 				best_main = min(best_main, edge_dist)
 		return best, best_main
+
+	def set_plans(self, plans: dict, walkable=None):
+		"""Vertical extent of every solid footprint (canopies are open: None) and the
+		walkable ground surfaces (for balcony clearance)."""
+		self.z_span = []
+		for fid in self.footprint_ids:
+			pl = plans.get(fid)
+			self.z_span.append(None if pl is None or pl.style == "canopy" else (pl.z_bottom, pl.z_top))
+		self.walkable = walkable
+		if walkable is not None and not walkable.is_empty:
+			shapely.prepare(walkable)
+
+	def covers(self, a: np.ndarray, c: np.ndarray, normal: np.ndarray, fid: str) -> list | None:
+		"""For the wall segment a-c: per sample point the (bottom, top) spans of the other
+		solid buildings that hide it (see PARTY_GAP_M); None if some point is not hidden."""
+		if self.footprint_tree is None or not getattr(self, "z_span", None):
+			return None
+		out = []
+		for t in PARTY_SAMPLES:
+			p = a + (c - a) * t
+			far = Point(float(p[0] + normal[0] * PARTY_GAP_M), float(p[1] + normal[1] * PARTY_GAP_M))
+			near = Point(float(p[0] + normal[0] * PARTY_TOUCH_M), float(p[1] + normal[1] * PARTY_TOUCH_M))
+			spans = []
+			for i in sorted(int(i) for i in self.footprint_tree.query(far, predicate="dwithin", distance=0.02)):
+				other = self.footprint_ids[i]
+				if other == fid or self.z_span[i] is None:
+					continue
+				if other < fid or self.footprints[i].distance(near) <= 0.02:
+					spans.append(self.z_span[i])
+			if not spans:
+				return None
+			out.append(spans)
+		return out
+
+	def near_other(self, e: "Edge", fid: str) -> bool:
+		"""Another solid footprint lies within PARTY_GAP_M in front of edge e."""
+		if self.footprint_tree is None or not getattr(self, "z_span", None):
+			return False
+		off = e.normal * PARTY_GAP_M
+		probe = Polygon([tuple(e.a), tuple(e.b), tuple(e.b + off), tuple(e.a + off)])
+		return any(self.footprint_ids[int(i)] != fid and self.z_span[int(i)] is not None
+			for i in self.footprint_tree.query(probe, predicate="intersects"))
+
+	def balcony_blocked(self, box_poly: Polygon, fid: str) -> bool:
+		"""The balcony box would intersect another building's footprint."""
+		if self.footprint_tree is None:
+			return False
+		for i in self.footprint_tree.query(box_poly, predicate="intersects"):
+			i = int(i)
+			if self.footprint_ids[i] != fid and self.footprints[i].intersection(box_poly).area > 0.01:
+				return True
+		return False
 
 	def has_shop_poi(self, polys: list[Polygon]) -> bool:
 		if self.poi_tree is None:
@@ -712,9 +778,55 @@ def _basement_rows(plan: Plan, e: Edge, b: int, ground_fn, s: Settings) -> int:
 	return max(1, min(_round_half_up(drop / plan.level_h), int((plan.z_base - plan.z_bottom) // plan.level_h)))
 
 
+def _hidden(spans, z0: float, z1: float) -> bool:
+	"""Every sample point has a neighbour whose walls span [z0, z1]."""
+	if spans is None:
+		return False
+	return all(any(lo <= z0 + 1e-3 and hi >= z1 - 1e-3 for lo, hi in pt) for pt in spans)
+
+
+def _balcony_ok(plan: Plan, a, c, normal, z0: float, env, own, ground_fn, counts: dict) -> bool:
+	"""A balcony box fits: it hits no other building (nor its own footprint) and hangs at
+	least BALCONY_MIN_CLEARANCE_M above any road/sidewalk/path it reaches over."""
+	d = c - a
+	width = float(np.hypot(*d))
+	if width < 1e-6:
+		return False
+	t = d / width
+	inset = min(BALCONY_INSET, width * 0.1)
+	p0, p1 = a + t * inset, c - t * inset
+	q0, q1 = p0 + normal * BALCONY_DEPTH, p1 + normal * BALCONY_DEPTH
+	box_poly = Polygon([tuple(p0), tuple(p1), tuple(q1), tuple(q0)])
+	if not box_poly.is_valid or box_poly.area < 1e-6:
+		return False
+	if own is not None and own.intersection(box_poly.buffer(-0.02)).area > 0.01:
+		counts["balconies_dropped_blocked"] += 1
+		return False
+	if env is not None and env.balcony_blocked(box_poly, plan.fid):
+		counts["balconies_dropped_blocked"] += 1
+		return False
+	walk = getattr(env, "walkable", None) if env is not None else None
+	if walk is not None and not walk.is_empty and ground_fn is not None and walk.intersects(box_poly):
+		pts = np.array([p0, p1, q1, q0, (p0 + q1) / 2])
+		hs = np.asarray(ground_fn(pts[:, 0], pts[:, 1]), np.float64)
+		hs = hs[np.isfinite(hs)]
+		if len(hs) and z0 - float(hs.max()) < BALCONY_MIN_CLEARANCE_M:
+			counts["balconies_dropped_low"] += 1
+			return False
+	return True
+
+
 def build_walls(mb: MeshBuilder, plan: Plan, edges: list[Edge], modules, s: Settings, ground_fn=None,
-		rng=None) -> int:
-	"""All facade quads. Returns the number of exposed basement bays drawn."""
+		rng=None, env=None, polys=None, counts: dict | None = None) -> int:
+	"""All facade quads. Returns the number of exposed basement bays drawn. With `env`
+	(plans set): wall quads hidden by a neighbour are left out and balcony boxes that
+	would hit a building or hang low over a road become plain windows (`counts`)."""
+	counts = counts if counts is not None else {}
+	for k in ("party_wall_quads_removed", "balconies", "balconies_dropped_blocked", "balconies_dropped_low"):
+		counts.setdefault(k, 0)
+	own = None
+	if polys:
+		own = polys[0] if len(polys) == 1 else shapely.union_all(polys)
 	wall_rect = module_uv_rect(plan.colour + "/wall")
 	plinth_rect = module_uv_rect("plinth")
 	band_rect = module_uv_rect("unfinished") if plan.style == "unfinished" else wall_rect
@@ -723,35 +835,49 @@ def build_walls(mb: MeshBuilder, plan: Plan, edges: list[Edge], modules, s: Sett
 	basements = 0
 	for ei, e in enumerate(edges):
 		pts = _bay_points(e)
+		near = env is not None and env.near_other(e, plan.fid)
+		edge_spans = env.covers(e.a, e.b, e.normal, plan.fid) if near else None
+
+		def quad(a, c, z0, z1, rect, fv=(0.0, 1.0), spans=None):
+			if _hidden(spans, z0, z1):
+				counts["party_wall_quads_removed"] += 1
+				return
+			_wall_quad(mb, a, c, z0, z1, rect, fv=fv)
+
 		for b in range(e.bays):
 			a, c = pts[b], pts[b + 1]
+			spans = (edge_spans if e.bays == 1 else env.covers(a, c, e.normal, plan.fid)) if near else None
 			rows = _basement_rows(plan, e, b, ground_fn, s)
 			z_floor = plan.z_base - rows * plan.level_h
 			# Foundation: stone, one quad per 3 m, up to the lowest storey.
 			z = plan.z_bottom
 			while plan.has_ground_floor and z < z_floor - 1e-3:
 				z1 = min(z_floor, z + 3.0)
-				_wall_quad(mb, a, c, z, z1, plinth_rect, fv=(0.0, _module_frac(z1 - z)))
+				quad(a, c, z, z1, plinth_rect, fv=(0.0, _module_frac(z1 - z)), spans=spans)
 				z = z1
 			plain = e.party or e.length < SHORT_EDGE_M
 			for r in range(rows):
 				z0 = z_floor + r * plan.level_h
 				kind = "/ground_wall" if plain or rng.random() < 0.3 else "/ground_window"
-				_wall_quad(mb, a, c, z0, z0 + plan.level_h, module_uv_rect(plan.colour + kind))
+				quad(a, c, z0, z0 + plan.level_h, module_uv_rect(plan.colour + kind), spans=spans)
 			basements += rows
 			for lv in range(plan.levels):
 				z0 = plan.z_base + lv * plan.level_h
 				name = modules[ei][lv][b]
-				_wall_quad(mb, a, c, z0, z0 + plan.level_h, module_uv_rect(name))
-				if name.endswith("/balcony") or name.endswith("/balcony_glazed"):
+				balcony = name.endswith("/balcony") or name.endswith("/balcony_glazed")
+				if balcony and env is not None and not _balcony_ok(plan, a, c, e.normal, z0, env, own, ground_fn, counts):
+					name, balcony = plan.colour + "/window_shutter", False
+				quad(a, c, z0, z0 + plan.level_h, module_uv_rect(name), spans=spans)
+				if balcony:
+					counts["balconies"] += 1
 					_balcony_box(mb, a, c, e.normal, z0, plan.level_h, name, wall_rect)
 			z0 = plan.z_base + plan.levels * plan.level_h
 			z1 = plan.z_top - COPING_H
 			if z1 > z0 + 1e-3:
 				# The parapet band: the bottom of the plain wall module (its slab band = the roof slab).
-				_wall_quad(mb, a, c, z0, z1, band_rect, fv=(0.0, _module_frac(z1 - z0)))
+				quad(a, c, z0, z1, band_rect, fv=(0.0, _module_frac(z1 - z0)), spans=spans)
 		if plan.z_top - COPING_H > plan.z_base:
-			_wall_quad(mb, e.a, e.b, plan.z_top - COPING_H, plan.z_top, coping_rect)
+			quad(e.a, e.b, plan.z_top - COPING_H, plan.z_top, coping_rect, spans=edge_spans)
 	return basements
 
 
@@ -935,10 +1061,11 @@ def build_collision(col: MeshBuilder, plan: Plan, polys: list[Polygon]):
 
 # --- entry point --------------------------------------------------------------------
 
-def build_one(ctx, s: Settings, feature, polys: list[Polygon], env: Surroundings | None):
+def build_one(ctx, s: Settings, feature, polys: list[Polygon], env: Surroundings | None, plan: Plan | None = None):
 	"""(render part, collision part, plan, info) for one building feature."""
 	tags = (feature.get("provenance") or {}).get("tags") or {}
-	plan = make_plan(ctx, s, feature, polys)
+	plan = plan or make_plan(ctx, s, feature, polys)
+	counts: dict = {}
 	rng = np.random.default_rng(stable_seed(s.seed, feature["id"], "roof"))
 	mb = MeshBuilder()
 	col = MeshBuilder(with_uv=False)
@@ -958,7 +1085,7 @@ def build_one(ctx, s: Settings, feature, polys: list[Polygon], env: Surroundings
 			tags.setdefault("shop", "yes")
 		modules = facade_modules(plan, edges, s, tags)
 		ground_fn = ctx.terrain.height_at if ctx.terrain is not None else None
-		info_basements = build_walls(mb, plan, edges, modules, s, ground_fn)
+		info_basements = build_walls(mb, plan, edges, modules, s, ground_fn, env=env, polys=polys, counts=counts)
 		build_roof(mb, plan, polys, rng, decorations)
 		if not plan.has_ground_floor:
 			build_underside(mb, polys, plan.z_base, module_uv_rect("trim/canopy"))
@@ -968,7 +1095,7 @@ def build_one(ctx, s: Settings, feature, polys: list[Polygon], env: Surroundings
 	key = chunk_of(centroid.x, centroid.y, s.chunk_size)
 	fids = [feature["id"]]
 	return (mb.part("Buildings", MATERIALS, fids, key), col.part("BuildingCollision", [], fids, key), plan,
-		{"solar_heaters": len(decorations), "basement_bays": info_basements})
+		{"solar_heaters": len(decorations), "basement_bays": info_basements, **counts})
 
 
 def build(ctx) -> list[MeshPart]:
@@ -987,18 +1114,31 @@ def build(ctx) -> list[MeshPart]:
 		else:
 			skipped.append(f["id"])
 	env = Surroundings(ctx, footprints)
+	plans: dict[str, Plan] = {}
+	for f in features:
+		if f["id"] in footprints:
+			try:
+				plans[f["id"]] = make_plan(ctx, s, f, footprints[f["id"]])
+			except Exception as exc:  # noqa: BLE001 - reported again (and skipped) by build_one
+				log.debug("building %s: no plan (%s)", f["id"], exc)
+	gl = getattr(ctx, "ground_layers", None) or {}
+	walk = [g for k in ("roads", "sidewalks", "pedestrian", "paths", "plazas")
+		for g in [gl.get(k)] if g is not None and not g.is_empty]
+	env.set_plans(plans, shapely.union_all(walk) if walk else None)
 	parts: list[MeshPart] = []
 	stats = {
 		"count": 0, "skipped": len(skipped), "render_triangles": 0, "collision_triangles": 0,
 		"styles": {}, "shop_buildings": 0, "levels_total": 0, "height_sources": {},
 		"estimated": {}, "estimated_height_ids": [], "solar_heaters": 0, "basement_bays": 0, "max_triangles": 0,
+		"party_wall_quads_removed": 0, "party_wall_triangles_removed": 0, "balconies": 0, "balconies_dropped_blocked": 0,
+		"balconies_dropped_low": 0,
 	}
 	for f in features:
 		polys = footprints.get(f["id"])
 		if not polys:
 			continue
 		try:
-			render, collision, plan, info = build_one(ctx, s, f, polys, env)
+			render, collision, plan, info = build_one(ctx, s, f, polys, env, plans.get(f["id"]))
 		except Exception as exc:  # noqa: BLE001
 			ctx.warn("building %s: %s, skipped" % (f["id"], exc))
 			log.warning("building %s failed: %s", f["id"], exc)
@@ -1020,6 +1160,9 @@ def build(ctx) -> list[MeshPart]:
 			stats["estimated_height_ids"].append(plan.fid)
 		stats["solar_heaters"] += info["solar_heaters"]
 		stats["basement_bays"] += info["basement_bays"]
+		for k in ("party_wall_quads_removed", "balconies", "balconies_dropped_blocked", "balconies_dropped_low"):
+			stats[k] += info.get(k, 0)
+	stats["party_wall_triangles_removed"] = 2 * stats["party_wall_quads_removed"]
 	n = max(1, stats["count"])
 	stats["avg_triangles_per_building"] = round(stats["render_triangles"] / n, 1)
 	stats["avg_collision_triangles_per_building"] = round(stats["collision_triangles"] / n, 1)
@@ -1028,6 +1171,9 @@ def build(ctx) -> list[MeshPart]:
 	stats["estimated"] = dict(sorted(stats["estimated"].items()))
 	ctx.stats["buildings"] = stats
 	log.info("buildings: %d built (%d skipped), %.0f triangles each on average, %d with shops, "
-		"%d with estimated heights", stats["count"], stats["skipped"], stats["avg_triangles_per_building"],
-		stats["shop_buildings"], len(stats["estimated_height_ids"]))
+		"%d with estimated heights; %d hidden party-wall triangles left out, %d balconies dropped (%d blocked, "
+		"%d low over a road)", stats["count"], stats["skipped"], stats["avg_triangles_per_building"],
+		stats["shop_buildings"], len(stats["estimated_height_ids"]), stats["party_wall_triangles_removed"],
+		stats["balconies_dropped_blocked"] + stats["balconies_dropped_low"], stats["balconies_dropped_blocked"],
+		stats["balconies_dropped_low"])
 	return parts

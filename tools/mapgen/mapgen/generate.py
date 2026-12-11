@@ -4,7 +4,8 @@
 	-> work/<map_id>/meshes/{manifest.json, chunk_i_j.npz}   (atomic directory swap)
 
 Order: terrain (sets ctx.terrain) -> ground (sets ctx.ground_layers) ->
-buildings -> vegetation -> spawn points -> chunks. See docs/mapgen/DESIGN.md.
+buildings -> vegetation -> far building LODs (geometry/lod.py) -> spawn points ->
+chunks (split into render cells, lod.CELL_SIZES). See docs/mapgen/DESIGN.md.
 """
 
 from __future__ import annotations
@@ -161,6 +162,7 @@ def choose_spawns(ctx) -> list[list[float]]:
 def run(cfg) -> Path:
 	from .geometry import chunks as chunks_mod
 	from .geometry import ground as ground_mod
+	from .geometry import lod as lod_mod
 	from .geometry import terrain as terrain_mod
 
 	work = common.map_work_dir(cfg.map_id)
@@ -187,6 +189,10 @@ def run(cfg) -> Path:
 	parts += _optional_builder(ctx, "vegetation")
 
 	t = time.monotonic()
+	parts += lod_mod.build(ctx, parts)
+	log.info("far LODs built in %.2f s", time.monotonic() - t)
+
+	t = time.monotonic()
 	spawns = choose_spawns(ctx)
 	log.info("spawn points: %d (%s)", len(spawns), ", ".join(ctx.stats["spawn"]["kinds"]))
 
@@ -194,7 +200,7 @@ def run(cfg) -> Path:
 	t = time.monotonic()
 	meshes = work / "meshes"
 	with common.atomic_dir(meshes) as tmp:
-		written = chunks_mod.write_chunks(tmp, parts, size)
+		written = chunks_mod.write_chunks(tmp, parts, size, lod_mod.CELL_SIZES)
 		stats = dict(ctx.stats)
 		stats["objects"] = written["totals"]
 		stats["triangles_total"] = sum(v["triangles"] for v in written["totals"].values())
@@ -202,6 +208,8 @@ def run(cfg) -> Path:
 		manifest = {
 			"map_id": cfg.map_id,
 			"chunk_size": size if size != int(size) else int(size),
+			"cell_sizes": {k: (v if v != int(v) else int(v)) for k, v in sorted(lod_mod.CELL_SIZES.items())},
+			"render": dict(lod_mod.RENDER),
 			"vertical_origin_m": fdoc.get("vertical_origin_m"),
 			"origin": fdoc.get("origin"),
 			"crs": fdoc.get("crs"),

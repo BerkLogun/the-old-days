@@ -6,6 +6,13 @@ assigned per triangle, and triangles that cross a chunk border are clipped
 exactly on it (Sutherland-Hodgman on x = i*S / y = j*S, attributes interpolated
 linearly, so both sides share the same border vertices).
 
+Render cells (DESIGN.md "Rendering"): parts of a kind listed in cell_sizes (from
+geometry/lod.py CELL_SIZES) are further split inside their chunk into square cells:
+object "<Kind>_<a>_<b>" holds cell (a, b) (east, north index from the chunk's
+south-west corner). A part goes whole into the cell of its anchor; a part without
+an anchor is split into connected pieces, each into the cell of its bounding-box
+centre (clamped into the chunk).
+
 Per chunk and object the parts are concatenated, materials deduplicated (sorted
 by name), vertices welded on a WELD_M grid (position + uv), degenerate faces
 dropped, and vertices made chunk-local (float32). Files:
@@ -23,6 +30,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 
 from ..common import log
 from ..meshdata import COLLISION_OBJECTS, RENDER_OBJECTS, MeshPart
@@ -41,6 +50,8 @@ class _Bucket:
 	mats: list = field(default_factory=list)      # per face material NAME arrays
 	feature_ids: set = field(default_factory=set)
 	count: int = 0
+	kind: str = ""
+	cell: tuple | None = None
 
 
 def chunk_of(x: float, y: float, size: float) -> tuple[int, int]:
@@ -93,16 +104,48 @@ def _clip_triangle(attrs: np.ndarray, size: float):
 				yield (i, j), p
 
 
-def assign_parts(parts: list[MeshPart], size: float) -> dict:
+def cell_name(kind: str, cell: tuple[int, int] | None) -> str:
+	return kind if cell is None else "%s_%d_%d" % (kind, cell[0], cell[1])
+
+
+def _cell_of(x: float, y: float, key: tuple[int, int], size: float, cell: float) -> tuple[int, int]:
+	n = max(1, int(round(size / cell)))
+	a = int(math.floor((x - key[0] * size) / cell))
+	b = int(math.floor((y - key[1] * size) / cell))
+	return (min(max(a, 0), n - 1), min(max(b, 0), n - 1))
+
+
+def _pieces(v: np.ndarray, f: np.ndarray) -> list[np.ndarray]:
+	"""Face index arrays of the connected pieces of a mesh (shared vertex indices), in
+	order of their first face."""
+	n = len(v)
+	if len(f) == 0:
+		return []
+	rows = np.concatenate([f[:, 0], f[:, 1]])
+	cols = np.concatenate([f[:, 1], f[:, 2]])
+	graph = coo_matrix((np.ones(len(rows), np.int8), (rows, cols)), shape=(n, n))
+	_count, labels = connected_components(graph, directed=False)
+	face_label = labels[f[:, 0]]
+	_uniq, first = np.unique(face_label, return_index=True)
+	order = _uniq[np.argsort(first)]
+	return [np.nonzero(face_label == lab)[0] for lab in order]
+
+
+def assign_parts(parts: list[MeshPart], size: float, cell_sizes: dict | None = None) -> dict:
 	"""{(i, j): {object_name: _Bucket}} with world-space vertices."""
 	chunks: dict = {}
 	clipped_tris = 0
+	cell_sizes = cell_sizes or {}
 
-	def bucket(key, name) -> _Bucket:
-		return chunks.setdefault(key, {}).setdefault(name, _Bucket())
+	def bucket(key, kind, cell=None) -> _Bucket:
+		name = cell_name(kind, cell)
+		b = chunks.setdefault(key, {}).get(name)
+		if b is None:
+			b = chunks[key][name] = _Bucket(kind=kind, cell=cell)
+		return b
 
-	def add(key, part, v, f, uv, mats):
-		b = bucket(key, part.object_name)
+	def add(key, part, v, f, uv, mats, cell=None):
+		b = bucket(key, part.object_name, cell)
 		b.faces.append(np.asarray(f, dtype=np.int64) + b.count)
 		b.verts.append(np.asarray(v, dtype=np.float64))
 		if not part.is_collision:
@@ -120,7 +163,20 @@ def assign_parts(parts: list[MeshPart], size: float) -> dict:
 			else v[:, :2].copy())
 		mats = None if part.is_collision else _face_material_names(part)
 		if part.chunk_key is not None:
-			add(tuple(int(k) for k in part.chunk_key), part, v, f, uv, mats)
+			key = tuple(int(k) for k in part.chunk_key)
+			cs = cell_sizes.get(part.object_name)
+			if not cs:
+				add(key, part, v, f, uv, mats)
+			elif part.anchor is not None:
+				add(key, part, v, f, uv, mats, _cell_of(part.anchor[0], part.anchor[1], key, size, cs))
+			else:
+				for fi in _pieces(v, f):
+					sub = f[fi]
+					used, remap = np.unique(sub.reshape(-1), return_inverse=True)
+					lo, hi = v[used, :2].min(axis=0), v[used, :2].max(axis=0)
+					cell = _cell_of(float(lo[0] + hi[0]) / 2, float(lo[1] + hi[1]) / 2, key, size, cs)
+					add(key, part, v[used], remap.reshape(-1, 3), None if uv is None else uv[used],
+						None if mats is None else mats[fi], cell)
 			continue
 		tv = v[f]
 		mn = tv.min(axis=1)
@@ -212,14 +268,18 @@ def write_npz(path: Path, arrays: dict) -> None:
 			zf.writestr(info, buf.getvalue(), compresslevel=6)
 
 
-def _object_sort_key(name: str):
-	return (_OBJECT_ORDER.get(name, len(_OBJECT_ORDER)), name)
+def _object_sort_key(name: str, bucket: _Bucket | None = None):
+	kind = bucket.kind if bucket is not None and bucket.kind else name
+	cell = bucket.cell if bucket is not None and bucket.cell is not None else (-1, -1)
+	return (_OBJECT_ORDER.get(kind, len(_OBJECT_ORDER)), kind, cell[1], cell[0], name)
 
 
-def write_chunks(out_dir: Path, parts: list[MeshPart], size: float) -> dict:
+def write_chunks(out_dir: Path, parts: list[MeshPart], size: float, cell_sizes: dict | None = None) -> dict:
 	"""Write chunk_i_j.npz files into out_dir. Returns {"chunks": [...manifest
-	entries...], "bounds": {...}, "totals": {object: {vertices, triangles}}}."""
-	chunks = assign_parts(parts, size)
+	entries...], "bounds": {...}, "totals": {kind: {vertices, triangles, objects}}}.
+	Every object entry has "kind" (a name of meshdata RENDER_OBJECTS/COLLISION_OBJECTS);
+	cell objects also "cell": [a, b]."""
+	chunks = assign_parts(parts, size, cell_sizes)
 	entries = []
 	gmin = np.full(3, np.inf)
 	gmax = np.full(3, -np.inf)
@@ -228,8 +288,9 @@ def write_chunks(out_dir: Path, parts: list[MeshPart], size: float) -> dict:
 		objs = chunks[(i, j)]
 		arrays = {}
 		objects = []
-		for name in sorted(objs, key=_object_sort_key):
-			collision = name in COLLISION_OBJECTS
+		for name in sorted(objs, key=lambda n: _object_sort_key(n, objs[n])):
+			kind = objs[name].kind or name
+			collision = kind in COLLISION_OBJECTS
 			m = merge_bucket(objs[name], collision, (i * size, j * size))
 			if m is None:
 				continue
@@ -240,12 +301,16 @@ def write_chunks(out_dir: Path, parts: list[MeshPart], size: float) -> dict:
 			if not collision:
 				arrays[f"{name}/uv"] = m["uv"]
 				arrays[f"{name}/m"] = m["m"]
-			objects.append({"name": name, "collision": collision, "materials": m["materials"],
+			entry = {"name": name, "kind": kind, "collision": collision, "materials": m["materials"],
 				"vertices": int(len(m["v"])), "triangles": int(len(m["f"])),
-				"feature_ids": sorted(objs[name].feature_ids)})
-			t = totals.setdefault(name, {"vertices": 0, "triangles": 0})
+				"feature_ids": sorted(objs[name].feature_ids)}
+			if objs[name].cell is not None:
+				entry["cell"] = [int(objs[name].cell[0]), int(objs[name].cell[1])]
+			objects.append(entry)
+			t = totals.setdefault(kind, {"vertices": 0, "triangles": 0, "objects": 0})
 			t["vertices"] += int(len(m["v"]))
 			t["triangles"] += int(len(m["f"]))
+			t["objects"] += 1
 		if not objects:
 			continue
 		fname = f"chunk_{i}_{j}.npz"
