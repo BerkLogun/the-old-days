@@ -1,0 +1,14 @@
+# Full target: Atatürk Mahallesi (Buca, İzmir) + Hasanağa Parkı.
+# Area = union of OSM relation 10553874 (admin_level 8) and way 168867642 (leisure=park),
+# joined across the ~11 m street gap between them (see buca_ataturk_area.geojson "connections").
+# Rebuild the area file:  .venv/bin/python -m mapgen.sources.osm area --relation 10553874 --way 168867642 --out maps/buca_ataturk_area.geojson
+# NOTE: ~1.26 x 1.35 km, larger than the ±327 m network range; not generated yet (Phase 1 is buca_prototype).
+map_id: buca_ataturk
+title: "Buca — Atatürk Mahallesi + Hasanağa Parkı"
+seed: 1
+area:
+  polygon_file: buca_ataturk_area.geojson
+  margin_m: 40
+crs: EPSG:32635
+origin: auto
+chunk_size_m: 128

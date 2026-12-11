@@ -1,0 +1,508 @@
+{
+ "version": 0.6,
+ "generator": "fixture",
+ "osm3s": {
+  "timestamp_osm_base": "2026-01-01T00:00:00Z"
+ },
+ "elements": [
+  {
+   "type": "node",
+   "id": 1,
+   "lat": 38.3740898,
+   "lon": 27.1869146
+  },
+  {
+   "type": "node",
+   "id": 2,
+   "lat": 38.3740898,
+   "lon": 27.1870292
+  },
+  {
+   "type": "node",
+   "id": 3,
+   "lat": 38.3741797,
+   "lon": 27.1870292
+  },
+  {
+   "type": "node",
+   "id": 4,
+   "lat": 38.3741797,
+   "lon": 27.1869146
+  },
+  {
+   "type": "way",
+   "id": 1001,
+   "nodes": [
+    1,
+    2,
+    3,
+    4,
+    1
+   ],
+   "tags": {
+    "building": "yes",
+    "building:levels": "3"
+   }
+  },
+  {
+   "type": "node",
+   "id": 5,
+   "lat": 38.3740898,
+   "lon": 27.1871438
+  },
+  {
+   "type": "node",
+   "id": 6,
+   "lat": 38.3740898,
+   "lon": 27.1872813
+  },
+  {
+   "type": "node",
+   "id": 7,
+   "lat": 38.3741976,
+   "lon": 27.1872813
+  },
+  {
+   "type": "node",
+   "id": 8,
+   "lat": 38.3741976,
+   "lon": 27.1871438
+  },
+  {
+   "type": "way",
+   "id": 1002,
+   "nodes": [
+    5,
+    6,
+    7,
+    8,
+    5
+   ],
+   "tags": {
+    "building": "apartments",
+    "height": "12.5 m",
+    "name": "Test Apt",
+    "addr:street": "202/8. Sokak",
+    "addr:housenumber": "5"
+   }
+  },
+  {
+   "type": "node",
+   "id": 9,
+   "lat": 38.3740898,
+   "lon": 27.1864562
+  },
+  {
+   "type": "node",
+   "id": 10,
+   "lat": 38.3740898,
+   "lon": 27.1865479
+  },
+  {
+   "type": "node",
+   "id": 11,
+   "lat": 38.3741617,
+   "lon": 27.1865479
+  },
+  {
+   "type": "node",
+   "id": 12,
+   "lat": 38.3741617,
+   "lon": 27.1864562
+  },
+  {
+   "type": "way",
+   "id": 1003,
+   "nodes": [
+    9,
+    10,
+    11,
+    12,
+    9
+   ],
+   "tags": {
+    "building": "house"
+   }
+  },
+  {
+   "type": "node",
+   "id": 13,
+   "lat": 38.3737305,
+   "lon": 27.1869146
+  },
+  {
+   "type": "node",
+   "id": 14,
+   "lat": 38.3738653,
+   "lon": 27.1870865
+  },
+  {
+   "type": "node",
+   "id": 15,
+   "lat": 38.3737305,
+   "lon": 27.1870865
+  },
+  {
+   "type": "node",
+   "id": 16,
+   "lat": 38.3738653,
+   "lon": 27.1869146
+  },
+  {
+   "type": "way",
+   "id": 1004,
+   "nodes": [
+    13,
+    14,
+    15,
+    16,
+    13
+   ],
+   "tags": {
+    "building": "yes"
+   }
+  },
+  {
+   "type": "node",
+   "id": 17,
+   "lat": 38.3757966,
+   "lon": 27.1890917
+  },
+  {
+   "type": "node",
+   "id": 18,
+   "lat": 38.3757966,
+   "lon": 27.1892063
+  },
+  {
+   "type": "node",
+   "id": 19,
+   "lat": 38.3758865,
+   "lon": 27.1892063
+  },
+  {
+   "type": "node",
+   "id": 20,
+   "lat": 38.3758865,
+   "lon": 27.1890917
+  },
+  {
+   "type": "way",
+   "id": 1005,
+   "nodes": [
+    17,
+    18,
+    19,
+    20,
+    17
+   ],
+   "tags": {
+    "building": "yes"
+   }
+  },
+  {
+   "type": "node",
+   "id": 21,
+   "lat": 38.3743593,
+   "lon": 27.1861125
+  },
+  {
+   "type": "node",
+   "id": 22,
+   "lat": 38.3743593,
+   "lon": 27.18625
+  },
+  {
+   "type": "node",
+   "id": 23,
+   "lat": 38.3744671,
+   "lon": 27.18625
+  },
+  {
+   "type": "node",
+   "id": 24,
+   "lat": 38.3744671,
+   "lon": 27.1861125
+  },
+  {
+   "type": "way",
+   "id": 1006,
+   "nodes": [
+    21,
+    22,
+    23,
+    24,
+    21
+   ],
+   "tags": {
+    "building": "garage"
+   }
+  },
+  {
+   "type": "node",
+   "id": 25,
+   "lat": 38.374,
+   "lon": 27.1850812
+  },
+  {
+   "type": "node",
+   "id": 26,
+   "lat": 38.374,
+   "lon": 27.1868
+  },
+  {
+   "type": "node",
+   "id": 27,
+   "lat": 38.374,
+   "lon": 27.1885188
+  },
+  {
+   "type": "way",
+   "id": 2001,
+   "nodes": [
+    25,
+    26,
+    27
+   ],
+   "tags": {
+    "highway": "residential",
+    "width": "7 m",
+    "name": "Test Sokak"
+   }
+  },
+  {
+   "type": "node",
+   "id": 28,
+   "lat": 38.3726525,
+   "lon": 27.1868
+  },
+  {
+   "type": "node",
+   "id": 29,
+   "lat": 38.374,
+   "lon": 27.1868
+  },
+  {
+   "type": "node",
+   "id": 30,
+   "lat": 38.3753475,
+   "lon": 27.1868
+  },
+  {
+   "type": "way",
+   "id": 2002,
+   "nodes": [
+    28,
+    29,
+    30
+   ],
+   "tags": {
+    "highway": "secondary",
+    "lanes": "2",
+    "sidewalk": "both",
+    "surface": "asphalt"
+   }
+  },
+  {
+   "type": "node",
+   "id": 31,
+   "lat": 38.3736407,
+   "lon": 27.1861125
+  },
+  {
+   "type": "node",
+   "id": 32,
+   "lat": 38.374539,
+   "lon": 27.1861125
+  },
+  {
+   "type": "way",
+   "id": 2003,
+   "nodes": [
+    31,
+    32
+   ],
+   "tags": {
+    "highway": "living_street"
+   }
+  },
+  {
+   "type": "node",
+   "id": 33,
+   "lat": 38.3742695,
+   "lon": 27.1868573
+  },
+  {
+   "type": "node",
+   "id": 34,
+   "lat": 38.3742695,
+   "lon": 27.1874875
+  },
+  {
+   "type": "way",
+   "id": 2004,
+   "nodes": [
+    33,
+    34
+   ],
+   "tags": {
+    "highway": "footway",
+    "footway": "sidewalk"
+   }
+  },
+  {
+   "type": "node",
+   "id": 35,
+   "lat": 38.3736407,
+   "lon": 27.1872583
+  },
+  {
+   "type": "node",
+   "id": 36,
+   "lat": 38.3736425,
+   "lon": 27.1872583
+  },
+  {
+   "type": "way",
+   "id": 2005,
+   "nodes": [
+    35,
+    36
+   ],
+   "tags": {
+    "highway": "service"
+   }
+  },
+  {
+   "type": "node",
+   "id": 37,
+   "lat": 38.3733712,
+   "lon": 27.1862271
+  },
+  {
+   "type": "node",
+   "id": 38,
+   "lat": 38.3733712,
+   "lon": 27.1866854
+  },
+  {
+   "type": "node",
+   "id": 39,
+   "lat": 38.3736407,
+   "lon": 27.1866854
+  },
+  {
+   "type": "node",
+   "id": 40,
+   "lat": 38.3736407,
+   "lon": 27.1862271
+  },
+  {
+   "type": "way",
+   "id": 3001,
+   "nodes": [
+    37,
+    38,
+    39
+   ]
+  },
+  {
+   "type": "way",
+   "id": 3002,
+   "nodes": [
+    39,
+    40,
+    37
+   ]
+  },
+  {
+   "type": "node",
+   "id": 41,
+   "lat": 38.373461,
+   "lon": 27.186399
+  },
+  {
+   "type": "node",
+   "id": 42,
+   "lat": 38.373461,
+   "lon": 27.1865135
+  },
+  {
+   "type": "node",
+   "id": 43,
+   "lat": 38.3735508,
+   "lon": 27.1865135
+  },
+  {
+   "type": "node",
+   "id": 44,
+   "lat": 38.3735508,
+   "lon": 27.186399
+  },
+  {
+   "type": "way",
+   "id": 3003,
+   "nodes": [
+    41,
+    42,
+    43,
+    44,
+    41
+   ]
+  },
+  {
+   "type": "relation",
+   "id": 4001,
+   "members": [
+    {
+     "type": "way",
+     "ref": 3001,
+     "role": "outer"
+    },
+    {
+     "type": "way",
+     "ref": 3003,
+     "role": "inner"
+    },
+    {
+     "type": "way",
+     "ref": 3002,
+     "role": "outer"
+    }
+   ],
+   "tags": {
+    "type": "multipolygon",
+    "leisure": "park",
+    "name": "Test Park\u0131"
+   }
+  },
+  {
+   "type": "node",
+   "id": 45,
+   "lat": 38.3735508,
+   "lon": 27.1864562,
+   "tags": {
+    "natural": "tree"
+   }
+  },
+  {
+   "type": "node",
+   "id": 46,
+   "lat": 38.3743593,
+   "lon": 27.1870292,
+   "tags": {
+    "amenity": "pharmacy",
+    "name": "Eczane"
+   }
+  },
+  {
+   "type": "node",
+   "id": 47,
+   "lat": 38.3744492,
+   "lon": 27.1867427,
+   "tags": {
+    "barrier": "bollard"
+   }
+  }
+ ]
+}

@@ -54,6 +54,10 @@ const CHAT_BOX_SCENE: PackedScene = preload("res://game/chat/chat_box.tscn")
 ## wobble). Applied on start; call apply_render_profile() after changing it.
 @export var render_profile: RenderProfile = preload("res://game/core/render_profile.tres")
 
+## The world scene _load_world instances. Tests may point it at another
+## level (tests/mapgen/mapgen_world.tscn) before hosting; the game never does.
+var world_scene: PackedScene = WORLD_SCENE
+
 var _menu: MainMenu
 var _world: World
 var _hud: Hud
@@ -321,7 +325,7 @@ func _load_world() -> void:
 		_chat_box.closed.connect(_on_chat_closed)
 		_ui.add_child(_chat_box)
 		_ui.move_child(_chat_box, 1)
-	_world = WORLD_SCENE.instantiate() as World
+	_world = world_scene.instantiate() as World
 	# Before adding it: a host's save is opened as the world enters the tree.
 	_world.get_persistence().configure(_persistence)
 	# Before adding it: the host's own player appears while the world enters the tree.
