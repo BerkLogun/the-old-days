@@ -46,6 +46,14 @@ func setup(item: ItemDefinition, state: Dictionary, from: Vector3, to: Vector3, 
 	add_child(area)
 
 
+## For a save: what lies where, as plain data (global position, since the
+## save outlives the node it hangs under).
+func get_state() -> Dictionary:
+	var at := global_position
+	return {"id": String(item_id), "state": item_state.duplicate(true),
+			"position": [at.x, at.y, at.z], "yaw": rotation.y}
+
+
 func get_definition() -> ItemDefinition:
 	return ItemCatalog.find(item_id)
 

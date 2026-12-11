@@ -108,6 +108,22 @@ B) A private network app: Tailscale or ZeroTier (everyone, about 5 minutes)
 The game needs very little internet: about 10 KB/s per player.
 
 
+COMING BACK
+-----------
+
+The server, or whoever hosted, remembers you: join again and you are where
+you left, looking the same way, with what you had in your pockets. Things
+left on the ground stay there too. Each host remembers its own games, so a
+game your friend hosted is remembered on your friend's computer.
+
+There are no accounts. Your game keeps a small file, identity.cfg, that says
+who you are (Windows: %APPDATA%\Godot\app_userdata\The Old Days, Mac:
+~/Library/Application Support/Godot/app_userdata/The Old Days). Updates
+don't touch it. Delete it and you start over everywhere; don't share it, as
+whoever has it can play as you. If you start the game twice on one computer,
+the second one plays as a new player and isn't remembered.
+
+
 IF SOMETHING GOES WRONG
 -----------------------
 

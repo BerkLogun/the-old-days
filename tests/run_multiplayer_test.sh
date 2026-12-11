@@ -24,8 +24,9 @@ FAILURES=0
 start() { # name, quit-after-seconds, extra args...
 	local name=$1 seconds=$2
 	shift 2
+	# The game's own main scene, so it would save like the real game: not here.
 	"$GODOT" --headless --path "$PROJECT" \
-		-- --name="$name" --port=$PORT --quit-after-seconds="$seconds" "$@" >"$LOGS/$name.log" 2>&1 &
+		-- --name="$name" --port=$PORT --quit-after-seconds="$seconds" --no-persistence "$@" >"$LOGS/$name.log" 2>&1 &
 	PIDS+=($!)
 }
 

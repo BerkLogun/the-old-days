@@ -68,6 +68,8 @@ const INPUT_SEND_HZ := 30
 ## Each batch carries this many of the newest inputs: losing two batches in a
 ## row still loses no input at 60 Hz.
 const INPUT_REDUNDANCY := 6
+## Farthest from the origin (metres, on each axis) a restored position may be.
+const MAX_RESTORE_DISTANCE := 320.0
 ## Predicted ticks kept for replay (2 s at 60 Hz); older ones are dropped.
 const MAX_HISTORY := 120
 ## A prediction this close to the server's state counts as right.
@@ -352,6 +354,79 @@ func teleport(target: Transform3D) -> void:
 	_confirmed = {}
 	_correction_offset = Vector3.ZERO
 	reset_physics_interpolation()
+
+
+## For a save: where the player stands and looks and what they carry, as plain
+## data. Read on the server, which knows every player's true look direction.
+func get_state() -> Dictionary:
+	var at := global_position
+	return {"position": [at.x, at.y, at.z], "yaw": _yaw, "pitch": _pitch, "items": _items.get_state()}
+
+
+## Server: restores a saved [method get_state]. The items are applied whatever
+## the pose looks like; the pose only if [method pose_from_state] accepts it
+## (otherwise the player stays where they spawned). True if a pose was applied,
+## so the caller knows to tell the owner (see [method restore_pose]).
+func apply_state(data: Dictionary) -> bool:
+	assert(multiplayer.is_server(), "Only the host restores players.")
+	var saved_items: Variant = data.get("items")
+	if saved_items is Dictionary:
+		_items.apply_state(saved_items)
+	var pose := pose_from_state(data)
+	if pose.is_empty():
+		return false
+	restore_pose(pose.position, pose.yaw, pose.pitch)
+	return true
+
+
+## The pose in a saved player state ([method get_state]) as
+## {position, yaw, pitch}, or {} if it is missing or unusable: the position
+## must be three finite numbers within [constant MAX_RESTORE_DISTANCE] of the
+## origin (the movement snapshots only reach about 327 m), the angles finite.
+## The pitch is limited to what a movement input can carry; [method set_look]
+## then applies this player's own limit.
+static func pose_from_state(data: Dictionary) -> Dictionary:
+	var raw: Variant = data.get("position")
+	if not raw is Array or (raw as Array).size() != 3:
+		return {}
+	var parts: Array[float] = []
+	for part: Variant in raw:
+		if not _is_finite_number(part) or absf(part) > MAX_RESTORE_DISTANCE:
+			return {}
+		parts.append(float(part))
+	var yaw: Variant = data.get("yaw")
+	var pitch: Variant = data.get("pitch")
+	if not _is_finite_number(yaw) or not _is_finite_number(pitch):
+		return {}
+	return {"position": Vector3(parts[0], parts[1], parts[2]), "yaw": wrapf(float(yaw), -PI, PI),
+			"pitch": clampf(float(pitch), -MoveInput.MAX_PITCH, MoveInput.MAX_PITCH)}
+
+
+static func _is_finite_number(value: Variant) -> bool:
+	return (value is int or value is float) and is_finite(value)
+
+
+## Puts the player at [param position] looking along [param yaw] and
+## [param pitch], for good: runs on the server and, through whatever tells the
+## owner, on the owner's machine too (their own camera and inputs are what
+## keep the look direction, so the server alone could not make it stick).
+## Others see a jump, not a slide: a jump of more than PlayerSync.TELEPORT_DISTANCE
+## between two snapshots is not interpolated.
+func restore_pose(position: Vector3, yaw: float, pitch: float) -> void:
+	teleport(Transform3D(Basis(Vector3.UP, yaw), position))
+	set_look(yaw, pitch)
+	_camera_pivot.rotation.x = _pitch
+	if multiplayer.is_server() and not _is_local:
+		# Inputs from before this are still waiting: simulated now, their old
+		# yaw and pitch would overwrite the restored look. Drop them, but keep the
+		# numbering so inputs still in flight are not accepted twice.
+		var fresh := ServerInputQueue.new()
+		fresh.last_received = _inputs.last_received
+		fresh.last_processed = _inputs.last_processed
+		_inputs = fresh
+	else:
+		# The owner (or the listen host): a server state from before is stale.
+		_server_state = {}
 
 
 func _process(delta: float) -> void:

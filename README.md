@@ -22,6 +22,13 @@ port forwarding, CGNAT and the Tailscale / ZeroTier route.
   an incompatible version ("This server needs a newer game ... Please update with the
   launcher."), and the host closing the game ("The host closed the game.") all return
   players to the menu with a message; the host keeps running when clients leave.
+- Saved between sessions (0.8.0, network protocol 3, not yet released): the host keeps
+  where each player stood, which way they looked and what they carried, and what lies on
+  the ground. Coming back to the same server (or a friend's hosted game) puts you back.
+  No accounts: each copy of the game has an identity file (`user://identity.cfg`) and the
+  host's save stores only a hash of its secret. A dedicated server saves to `--data-dir`
+  (`/data` in the container). Design, file format, trust model and limits:
+  docs/PERSISTENCE.md.
 - Movement: server-authoritative with client prediction. Clients send numbered inputs
   (30 batches a second, each input three times); the server simulates them with the same
   rule and sends each client one snapshot 20 times a second; your own movement is
@@ -259,6 +266,7 @@ does, e.g. "Pick up the beer"), `interaction_check(player)` ("" or why not) and
 | `game/core/` | App root (`main.tscn`): low-res 3D viewport + UI layer, menu/world switching, Esc menu; `Settings` autoload (saved preferences); `RenderProfile` (how the game looks on screen) |
 | `game/network/` | `Network` autoload (sessions, roster), `PlayerSpawner`, `MovementReplicator` (inputs up, snapshots down), `ServerInputQueue`, `PlayerSync` (snapshot interpolation), `RateLimiter` |
 | `game/server/` | `DedicatedServer`: configuration, frame pacing, metrics and stop file of the headless dedicated server |
+| `game/persistence/` | Saving between sessions: `PlayerIdentity` (this machine's id and secret), `SaveStore` (the host's JSON save), `PersistenceService` (in the World: identify, restore, autosave); see docs/PERSISTENCE.md |
 | `game/player/` | Player (CharacterBody3D): character model, first-person hands, items, sync; `PlayerInput` (the only reader of keys and mouse for gameplay: intent, mouse capture); `PlayerAnimator` (poses the skeleton) |
 | `game/items/` | `ItemDefinition` (an item's rules, one `.tres` each) + `ItemCatalog`; `ItemHolder` (host-validated carried items and actions); `ItemModel` (base of item scenes); `FirstPersonItems` / `ThirdPersonItems` (from `HeldItemPresenter`); `DroppedItem` + spawner |
 | `game/items/<item>/` | One folder per item: definition (`.tres` + script), model scene + script; cigarette (and breathed-out smoke), beer, lighter |
@@ -275,7 +283,7 @@ does, e.g. "Pick up the beer"), `interaction_check(player)` ("" or why not) and
 | `assets/materials/`, `assets/textures/` | Game materials (`M_*.tres` matched to Blender materials by name) and textures; also the greybox ground and smoke textures |
 | `assets/import/` | `model_post_import.gd`: maps materials and markers on every model import |
 | `tools/` | `export_assets.sh` (Blender → game), placeholder texture generator, `export_release.sh`, `export_server.sh` |
-| `docs/` | `PLAYING.md`: the guide for players (shipped with the build); `ARCHITECTURE.md`: how the code fits together; `NETWORKING.md`: authority and replication; `DEDICATED_SERVER.md`: the headless server; `ASSET_PIPELINE.md`: making models; `KNOWN_ISSUES.md` |
+| `docs/` | `PLAYING.md`: the guide for players (shipped with the build); `ARCHITECTURE.md`: how the code fits together; `NETWORKING.md`: authority and replication; `DEDICATED_SERVER.md`: the headless server; `PERSISTENCE.md`: what is saved and how far to trust it; `ASSET_PIPELINE.md`: making models; `KNOWN_ISSUES.md` |
 | `tests/` | Single-process tests, multi-instance network / sync / social tests, screenshot scenes (items, character poses, street) |
 
 Building the level: an `ApartmentBlock` node is a whole building. Its letters say what each

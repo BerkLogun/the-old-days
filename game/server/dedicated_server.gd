@@ -37,6 +37,13 @@ const OPTIONS := {
 	# VoiceConfig.MIN/MAX_HEARING_DISTANCE): the server forwards voice only
 	# this far (plus VoiceConfig.ROUTE_MARGIN); clients are told and fade by it.
 	"voice-range": ["OLDDAYS_VOICE_RANGE", VoiceConfig.MAX_DISTANCE],
+	# Where the save file lives (PersistenceService). In the container image:
+	# /data, which must be a persistent volume or the save dies with the
+	# container (docs/DEDICATED_SERVER.md).
+	"data-dir": ["OLDDAYS_DATA_DIR", "user://"],
+	# Seconds between automatic saves; 0 = only when players leave and when
+	# the server stops.
+	"autosave-interval": ["OLDDAYS_AUTOSAVE_INTERVAL", PersistenceService.DEFAULT_AUTOSAVE_INTERVAL],
 }
 const STOP_CHECK_SECONDS := 1.0
 
@@ -116,6 +123,11 @@ static func config_from(options: Dictionary, environment: Dictionary) -> Diction
 			or result["voice-range"] > VoiceConfig.MAX_HEARING_DISTANCE:
 		return {"error": "voice-range must be %s-%s metres, got %s." % [VoiceConfig.MIN_HEARING_DISTANCE,
 				VoiceConfig.MAX_HEARING_DISTANCE, result["voice-range"]]}
+	if not is_finite(result["autosave-interval"]) or result["autosave-interval"] < 0.0:
+		return {"error": "autosave-interval must be 0 (off) or more seconds, got %s." % result["autosave-interval"]}
+	var data_dir := String(result["data-dir"])
+	if data_dir.is_empty() or data_dir.begins_with("res://"):
+		return {"error": "data-dir must be a writable folder, got \"%s\"." % data_dir}
 	if String(result.bind).is_empty():
 		result.bind = "*"
 	return result

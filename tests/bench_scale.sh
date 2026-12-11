@@ -52,11 +52,11 @@ if [ "$MODE" = remote ]; then
 elif [ "$MODE" = docker ]; then
 	docker run -d --name "$CONTAINER" -p $PORT:$PORT/udp -v "$PROJECT/build/server:/srv:ro" node:24-bookworm \
 		/srv/olddays-server.arm64 --headless -- --port=$PORT --max-players=$MAX \
-		--metrics-interval=$INTERVAL >/dev/null || exit 1
+		--metrics-interval=$INTERVAL --no-persistence >/dev/null || exit 1
 	server_log() { docker logs "$CONTAINER" 2>&1; }
 else
 	"$GODOT" --headless --path "$PROJECT" -- --server --port=$PORT --max-players=$MAX \
-		--metrics-interval=$INTERVAL >"$LOGS/server.log" 2>&1 &
+		--metrics-interval=$INTERVAL --no-persistence >"$LOGS/server.log" 2>&1 &
 	SERVER_PID=$!
 	server_log() { cat "$LOGS/server.log"; }
 fi

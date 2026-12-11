@@ -7,15 +7,20 @@
 # Settings come from OLDDAYS_* environment variables (docs/DEDICATED_SERVER.md).
 FROM debian:bookworm-slim
 
-# No root inside: the server needs nothing but its UDP port.
-RUN useradd --system --create-home --uid 10001 olddays
+# No root inside: the server needs nothing but its UDP port and /data.
+RUN useradd --system --create-home --uid 10001 olddays \
+    && mkdir /data && chown olddays:olddays /data
 
 COPY --chmod=755 olddays-server.arm64 /srv/olddays-server
 COPY --chmod=755 entrypoint.sh /srv/entrypoint.sh
 
 ENV OLDDAYS_PORT=7777 \
     OLDDAYS_METRICS_INTERVAL=60 \
-    OLDDAYS_STOP_FILE=/tmp/olddays.stop
+    OLDDAYS_STOP_FILE=/tmp/olddays.stop \
+    OLDDAYS_DATA_DIR=/data
+# The save (players and dropped items). Mount persistent storage here, or the
+# save is lost whenever the container is replaced (every redeploy).
+VOLUME /data
 EXPOSE 7777/udp
 USER olddays
 STOPSIGNAL SIGTERM

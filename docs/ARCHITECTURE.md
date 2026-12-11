@@ -9,7 +9,7 @@ and textures: [ASSET_PIPELINE.md](ASSET_PIPELINE.md).
 
 - **Feature folders.** `game/<feature>/` holds the scenes and scripts of one
   feature side by side (`player/`, `items/`, `interaction/`, `world/`, `ui/`,
-  `network/`, `server/`, `audio/`, `chat/`, `core/`). An item gets its own folder under `items/`.
+  `network/`, `server/`, `audio/`, `chat/`, `voice/`, `persistence/`, `core/`). An item gets its own folder under `items/`.
 - **Rules apart from looks.** Code that decides (may I light this? is that
   within reach?) never draws or plays anything; code that shows things only
   listens. `ItemHolder` decides, `HeldItemPresenter` and the item models show.
@@ -20,7 +20,8 @@ and textures: [ASSET_PIPELINE.md](ASSET_PIPELINE.md).
   `ApartmentBlock`. New content should rarely need new code.
 - **Two autoloads, no more.** `Network` (the session) and `Settings` (saved
   preferences). Everything else is found through the scene: the World is in
-  the `world` group, players are under `World/Players`.
+  the `world` group, players are under `World/Players`, the services are
+  World children (`Chat`, `Voice`, `Persistence`).
 - **No framework before a second user.** There is no general entity system,
   event bus or networking layer. A pattern becomes shared code when the
   second thing needs it (the `Interactable` contract waited for picking up
@@ -42,7 +43,8 @@ root
     │       ├── InteractionService
     │       ├── MovementReplicator
     │       ├── Chat                ChatService: text chat and slash commands
-    │       └── Voice               VoiceService: routes voice packets by distance
+    │       ├── Voice               VoiceService: routes voice packets by distance
+    │       └── Persistence         PersistenceService: identities, the host's save
     └── UI (CanvasLayer, full resolution)
         ├── Hud                     follows the local player
         ├── ChatBox                 bottom-left chat, bound to World/Chat
@@ -210,24 +212,38 @@ a bad one falls back to its default) and saves it when the Esc menu closes:
  It emits `changed`. Readers use
 the values directly (`PlayerInput` reads the sensitivity on every mouse
 motion). Tests point `Settings.path` at a test file. Only preferences go here;
-game state does not.
+game state does not (that is the host's save, PERSISTENCE.md).
 
-## Persistence readiness
+## Persistence
 
-Nothing is saved between sessions yet. The plan, kept small on purpose:
-host-owned objects that need to outlive a session get a stable `persist_id`
-and two methods, `get_state() -> Dictionary` and `apply_state(Dictionary)`.
-The same pair gives late joiners the current state of static world objects
-(NETWORKING.md), so it gets built with the first door or switch, which will
-use it for both. A storage backend (a file, SQLite) then only walks those
-objects; no gameplay code talks to storage. Items already keep their changing
-data in a plain state Dictionary, which fits this shape.
+Since 0.8.0 (not yet released) the host keeps players and the ground between
+sessions; details, the file format and the trust model in
+[PERSISTENCE.md](PERSISTENCE.md). All of it is in `game/persistence/`:
+
+| Part | Does | Doesn't |
+|---|---|---|
+| `PlayerIdentity` | this machine's id and secret (`user://identity.cfg`), the validators the server runs on what clients send, the secret's hash | network or storage beyond its own file |
+| `SaveStore` | the host's JSON file: claims (new, returning, wrong secret), per-identity state (a record only once a new player is first saved, from a budget; players in the game never evicted), world state, saves through a temp file with a backup it falls back to (PERSISTENCE.md, "Where the save lives"), corrupt files, skipped records and newer files | know what a state contains; it stores opaque Dictionaries |
+| `PersistenceService` (`World/Persistence`) | the two RPCs, the host's checks, binding players to identities, when to save (leaving, autosave, `save_all`), putting the ground back | decide what a player or item state is |
+
+The state itself comes from the objects that own it, through one pair of
+methods: `get_state() -> Dictionary` (plain, JSON-safe data) and
+`apply_state(Dictionary)` (host only, checks everything as if hand-edited):
+`Player` (position, yaw, pitch, items; `restore_pose` also runs on the
+owner), `ItemHolder` (pockets) and `DroppedItemSpawner` (the ground). No
+gameplay code talks to storage, and `SaveStore` doesn't know a player from a
+can. The same pair is the plan for static world objects (a door, a switch):
+a stable `persist_id`, `get_state` / `apply_state`, used both by the save and
+to bring late joiners up to date (NETWORKING.md), built with the first such
+object. `Main` decides where saves go and turns persistence off in tests
+(`Main.persistence_settings`), and calls `save_all()` before it closes a
+hosted session.
 
 ## Tests
 
 | What | How |
 |---|---|
-| Menu, settings, dedicated-server config, Esc menu, HUD binding, controller, items, interaction, chat (core, box, keys), animator, sync maths, rendering, assets | `tests/test_local.tscn` (one process; modules in `tests/local/`) |
+| Menu, settings, dedicated-server config, Esc menu, HUD binding, controller, items, interaction, chat (core, box, keys), voice, animator, sync maths, rendering, assets, persistence | `tests/test_local.tscn` (one process; modules in `tests/local/`) |
 | Joining, leaving, crashes, full game | `tests/run_multiplayer_test.sh` |
 | Version handshake: parser, joins with other game versions and protocols | `tests/test_local.tscn -- --only=handshake` |
 | Movement, look and animation as others see it | `tests/run_sync_test.sh` |
@@ -235,6 +251,8 @@ data in a plain state Dictionary, which fits this shape.
 | Chat on a listen host and a dedicated server: delivery, order, names, forging, commands, leaving mid-chat | `tests/run_chat_test.sh` |
 | 4 players over the LAN address | `tests/run_lan_test.sh` |
 | Dedicated server: 4 players, full server, clean stop | `tests/run_dedicated_test.sh` |
+| Persistence: identities, the host's checks, saving, restoring, files that can't be used | `tests/test_local.tscn -- --only=persistence` (and `persistence_store`) |
+| A returning player restored after a real server restart; a new one starts fresh | `tests/run_persistence_test.sh` |
 | Everything above | `tests/run_all.sh` |
 
 The screenshot scenes (`item_shots`, `pose_shots`, `street_shots`) are for

@@ -45,6 +45,8 @@ Setting up a game with friends: [PLAYING.md](PLAYING.md).
 | Using a world object | host (`InteractionService`) | request: `_request(path)` (any → host); the object's own replicated state changes | through that state |
 | Chat lines | host (`ChatService`): sender from the connection, name from the roster | request: `_send_message(text)` (any → host); result: `_deliver_message(id, name, text)` to each player, reliable | not sent (no history for newcomers) |
 | Chat commands | `LOCAL`: the caller; `SERVER`: host, with the permission it decides | `_request_command(line)` (any → host), `_command_reply(ok, text)` to the caller only | — |
+| Who a player is across sessions (identity) | the client holds it (`user://identity.cfg`); the host checks it against its save (`PersistenceService`) | `_identify(id, secret)` (any → host), once per session, reliable | sent by each client as its session starts |
+| Saved players and dropped items | host (`SaveStore`, a JSON file in its data folder) | never sent as such: a restore changes the host's player and items, which replicate as usual; `_restore_pose(position, yaw, pitch)` (host → that player's owner) for the look direction | — |
 | Settings, HUD, menus, camera, sounds | local only | never sent | — |
 
 ## Messages in detail
@@ -57,24 +59,29 @@ connect, 5 s to send the join request, 8 s without traffic drops a peer.
 
 **Versions.** Two numbers, independent of each other:
 
-- the **game version** (`config/version` in `project.godot`, `0.6.0`): what
+- the **game version** (`config/version` in `project.godot`, `0.8.0`): what
   players and logs see, and what the launcher installs. Never compared.
-- the **network protocol** (`const PROTOCOL_VERSION := 2` in `network.gd`):
+- the **network protocol** (`const PROTOCOL_VERSION := 3` in `network.gd`):
   two machines can play together when theirs are equal, whatever their game
   versions. So a patch release that keeps the protocol plays with the release
   before it, and nobody is locked out while the others update.
 
 The handshake is one string, `"<game version>+proto.<N>"`
-(`Network.handshake_version()`, e.g. `0.6.0+proto.2`), in the version argument
+(`Network.handshake_version()`, e.g. `0.8.0+proto.3`), in the version argument
 `_request_join` has always had. `NetworkSession.parse_handshake` reads it on
 the host:
 
-| Client sends | Read as | Host (protocol 2) answers |
+| Client sends | Read as | Host (protocol 3) answers |
 |---|---|---|
-| `0.6.3+proto.2` | game 0.6.3, protocol 2 | accepted; logs `player 5 joined as "Ali" (2/4), game version 0.6.3` |
-| `0.5.0` (no `+proto.`: 0.5.0 and older) | protocol 1 | "This server needs a newer game (network protocol 2, yours 1). Please update with the launcher." |
-| `0.7.0+proto.3` | protocol 3 | "This server is out of date: it needs an older game (network protocol 2, yours 3). The host needs to update." |
+| `0.7.2+proto.3` | game 0.7.2, protocol 3 | accepted; logs `player 5 joined as "Ali" (2/4), game version 0.7.2` |
+| `0.6.1+proto.2` (0.6.x) | protocol 2 | "This server needs a newer game (network protocol 3, yours 2). Please update with the launcher." |
+| `0.5.0` (no `+proto.`: 0.5.0 and older) | protocol 1 | "This server needs a newer game (network protocol 3, yours 1). Please update with the launcher." |
+| `0.8.0+proto.4` | protocol 4 | "This server is out of date: it needs an older game (network protocol 3, yours 4). The host needs to update." |
 | anything malformed | protocol 0 | "This server could not read your game's version. Please update with the launcher." |
+
+Protocol history: 1 is every release up to 0.5.0 (no protocol in the
+handshake), 2 is 0.6.0 to 0.7.0, 3 is 0.8.0 (not yet released), which added
+the `World/Persistence` node and its two RPCs.
 
 The reason is shown in the client's menu (the `_rejected` RPC, as for "The
 game is full"), and the host logs `rejecting peer 5 (game version 0.5.0):
@@ -197,6 +204,19 @@ allowance, +0.4 m target size), and the target's `interaction_check` passes
 replicated state (picking up: the holder gains the item, the spawner removes
 the dropped one).
 
+**Identity and restoring** (docs/PERSISTENCE.md). When its session starts a
+client sends `World/Persistence._identify(id, secret)`, once. The host takes
+the sender from the connection; it must be on the roster, only its first
+identify counts (a second is ignored, even a correct one), and both strings
+must pass `PlayerIdentity.is_valid_id` / `is_valid_secret` before anything
+reads them. The secret is never logged. A known identity with the right
+secret, not already playing on another connection, gets its saved state:
+`Player.apply_state` on the host (the items replicate through `ItemsSync`,
+the position through the snapshots), then `_restore_pose(position, yaw,
+pitch)` to that client only, because the owner's own inputs carry the look
+direction and would turn the server's player back. Anything else plays
+unsaved. The listen host's own player is identified directly, without an RPC.
+
 **Chat.** `ChatService.submit` → host `_accept_message(sender, text)`: the
 sender must be in the roster, the text is cleaned and 1–200 characters →
 `_deliver_message` to every connected player (the listen host adds it
@@ -232,10 +252,11 @@ everywhere; prefer state that replicates over messages that must all arrive.
 
 - **World-object snapshot for late joiners.** Static objects that are part of
   the level (a door, a switch) don't come from a spawner, so a late joiner
-  would see their scene default. The plan (ARCHITECTURE.md, persistence): a
-  `persist_id`, `get_state()` / `apply_state()`, and the host sending the
-  states of all such objects to a newcomer after accept. Built with the first
-  door, which tests it.
+  would see their scene default. The plan (ARCHITECTURE.md, "Persistence"): a
+  `persist_id`, `get_state()` / `apply_state()` (the pair players, pockets and
+  dropped items already have for saving), and the host sending the states of
+  all such objects to a newcomer after accept. Built with the first door,
+  which tests it; the same pair then lets the save keep the door.
 - **Vehicles.** Will follow the player pattern: the driver's inputs go to the
   server, which simulates the vehicle; the driver predicts it, others
   interpolate it from snapshots. Entering and leaving go through the host as
@@ -257,5 +278,7 @@ versions and protocols), `run_sync_test.sh` (movement and animation as seen by o
 `run_impairment_test.sh` (the same over latency, jitter, loss and Wi-Fi-style
 bursts, through `tests/udp_impair.py`),
 `run_social_test.sh` (items, dropping, picking up, a late joiner),
-`run_lan_test.sh` (4 players on the LAN address). `tests/run_all.sh` runs them
+`run_lan_test.sh` (4 players on the LAN address), `run_persistence_test.sh`
+(a returning player restored after a server restart; the `persistence`
+local module covers the host's checks). `tests/run_all.sh` runs them
 all with the local tests; they start real game processes headless.

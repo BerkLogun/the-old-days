@@ -25,11 +25,18 @@ const MODULES: Array[String] = [
 	"res://tests/local/test_voice_ui.gd",
 	"res://tests/local/test_rendering.gd",
 	"res://tests/local/test_assets.gd",
+	"res://tests/local/test_persistence_store.gd",
+	"res://tests/local/test_persistence.gd",
 ]
 ## A script error inside an awaited module stops it without returning, which
 ## would hang a headless run; give up after this long.
 const TIMEOUT_SEC := 180.0
 const TEST_SETTINGS := "user://test_settings.cfg"
+## Where saves and identities go when a test turns persistence on without
+## saying where (Main already saves nothing when a test scene embeds it).
+const TEST_DATA_DIR := "user://test_data"
+## The player's own files, which no test may write: checked before and after.
+const PLAYER_FILES: Array[String] = ["user://save.json", "user://save.json.bak", "user://identity.cfg"]
 
 
 ## Counts script errors (a failed call stops a module part-way without failing
@@ -47,6 +54,10 @@ func _ready() -> void:
 	# Never read or overwrite the player's own settings file.
 	Settings.path = TEST_SETTINGS
 	Settings.reset()
+	# Nor the player's own save and identity.
+	PersistenceService.default_data_dir = TEST_DATA_DIR
+	PersistenceService.default_identity_path = TEST_DATA_DIR.path_join("identity.cfg")
+	var player_files := _fingerprint(PLAYER_FILES)
 	var errors := ScriptErrorCounter.new()
 	OS.add_logger(errors)
 	get_tree().create_timer(TIMEOUT_SEC).timeout.connect(func() -> void:
@@ -79,5 +90,27 @@ func _ready() -> void:
 		print("No module named \"%s\"." % only)
 		failures += 1
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SETTINGS))
+	_remove_tree(ProjectSettings.globalize_path(TEST_DATA_DIR))
+	if _fingerprint(PLAYER_FILES) != player_files:
+		print("  [FAIL] a test changed the player's own save or identity (%s)" % ", ".join(PLAYER_FILES))
+		failures += 1
 	print("\n%s (%d module(s), %d failure(s))" % ["PASS" if failures == 0 else "FAIL", ran, failures])
 	get_tree().quit(0 if failures == 0 else 1)
+
+
+func _remove_tree(dir: String) -> void:
+	if not DirAccess.dir_exists_absolute(dir):
+		return
+	for sub in DirAccess.get_directories_at(dir):
+		_remove_tree(dir.path_join(sub))
+	for file in DirAccess.get_files_at(dir):
+		DirAccess.remove_absolute(dir.path_join(file))
+	DirAccess.remove_absolute(dir)
+
+
+## Each file's MD5, or "" if it doesn't exist.
+func _fingerprint(paths: Array[String]) -> Array[String]:
+	var sums: Array[String] = []
+	for path in paths:
+		sums.append(FileAccess.get_md5(path) if FileAccess.file_exists(path) else "")
+	return sums
