@@ -80,7 +80,7 @@ the host:
 | anything malformed | protocol 0 | "This server could not read your game's version. Please update with the launcher." |
 
 Protocol history: 1 is every release up to 0.5.0 (no protocol in the
-handshake), 2 is 0.6.0 to 0.7.0, 3 is 0.8.0 (not yet released), which added
+handshake), 2 is 0.6.0 to 0.7.0, 3 is 0.8.0, which added
 the `World/Persistence` node and its two RPCs.
 
 The reason is shown in the client's menu (the `_rejected` RPC, as for "The

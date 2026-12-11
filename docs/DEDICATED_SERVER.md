@@ -147,8 +147,8 @@ below). So:
   0.6.0 client with its old message, "Version mismatch: host has 0.5.0, you
   have 0.6.0+proto.2."
 - 0.7.0 → 0.8.0 is one too (protocol 2 → 3: the `World/Persistence` node and
-  its RPCs). 0.8.0 is not released yet; when it is, the server image must
-  go out with it, with the `/data` storage below in place first.
+  its RPCs). The server image and the client release went out together on
+  2026-12-11, with the `/data` storage below in place first.
 
 Both ends also need the same scene tree: replication finds nodes
 by path. The test probes (`tests/social_probe.tscn`, `tests/sync_probe.tscn`)
@@ -328,24 +328,26 @@ nothing is built on the VPS.
   - Memory limit 256 MB, memory + swap 256 MB; no CPU limit.
   - Restart policy `unless-stopped` (Coolify's default).
   - Environment variables `OLDDAYS_MAX_PLAYERS=4`, `OLDDAYS_METRICS_INTERVAL=60`
-    (the image's defaults, set explicitly). Image `0.6.1-4f6e754`
+    (the image's defaults, set explicitly). Image `0.8.0-a8d0bb5`
+    (protocol 3, saving) since 2026-12-11 13:48 UTC; `0.6.1-4f6e754`
     (protocol 2, the bakkal refill of game 0.7.0, built before the version
-    bump) since 2026-12-10 19:00; `0.6.0-f0e9112` (launcher release) earlier
+    bump) from 2026-12-10 19:00; `0.6.0-f0e9112` (launcher release) earlier
     that day, `0.5.0-716344a` (voice chat) before it; `0.4.0-ab59d2f` (text
     chat) from 2026-12-09, `0.3.0-a963da1` before. Game 0.6.1 changed no
     netcode, so the server stayed on 0.6.0 for it. The refill needs the new
     server (old servers don't have the shop's nodes), though not a protocol
     bump: deploy the server with or before the client.
-  - **Persistent storage for `/data` (needed from 0.8.0, not set up yet).**
-    Without it Docker gives each new container an empty anonymous volume,
-    so every redeploy (which replaces the container) starts with an empty
-    save, and the old volumes pile up. In Coolify: the application →
-    Persistent Storage → add a volume with destination path `/data`. A Docker
-    volume takes the image folder's owner (uid 10001) when it is first
-    mounted; a bind mount to a host directory does not, and needs `chown
-    10001:10001` on that directory, or the server logs that it can't write
-    and plays unsaved. Check after the first deploy that `[Persistence]
-    saving to /data/save.json` is in the log and that the file survives a
+  - **Persistent storage for `/data`:** a Docker volume, added in Coolify
+    (the application → Persistent Storage → Volume mount) with name
+    `olddays-server-data` and destination path `/data`; on the VPS it is
+    `5zlrk2x6nggop2zgn3jhx2kk-olddays-server-data`. Without it Docker gives
+    each new container an empty anonymous volume, so every redeploy (which
+    replaces the container) would start with an empty save. A Docker volume
+    takes the image folder's owner (uid 10001) when it is first mounted; a
+    bind mount to a host directory does not, and needs `chown 10001:10001`.
+    Checked on 2026-12-11: the log says `[Persistence] saving to
+    /data/save.json`, and a player who walked off, left and joined again
+    stood where they had left. Not checked yet: the save surviving the next
     redeploy.
   - With a host port mapped, Coolify can't do rolling updates: a redeploy
     stops the old container (players are told the server closed) and

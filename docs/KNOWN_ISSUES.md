@@ -40,7 +40,7 @@ will be dealt with, or why it is accepted.
   (extrapolation) until the late snapshot arrives. Your own movement is
   unaffected.
 
-- **Saving (0.8.0, not yet released) trusts a bearer secret sent in the
+- **Saving (0.8.0) trusts a bearer secret sent in the
   clear.** A player is whoever has their `identity.cfg`: the id and secret go
   over ENet unencrypted, so someone who can read the traffic can copy them and
   play as that player on that server. Losing the file loses the character
@@ -88,10 +88,6 @@ will be dealt with, or why it is accepted.
   that delays its identify can hit this (the item is gone, not dropped).
 - **Nothing can edit the save while the server runs.** No command deletes,
   renames or moves a saved player; edit `save.json` with the server stopped.
-- **The dedicated server on the VPS has no persistent `/data` yet.** The 0.8.0
-  image keeps its save in `/data`; Coolify needs a persistent storage there
-  before 0.8.0 is deployed, or every redeploy starts an empty save
-  (docs/DEDICATED_SERVER.md, "Deployment").
 
 - **No automatic reconnect.** After a lost connection, a server restart or a
   redeploy, players are back in the menu and join again by hand. A redeploy

@@ -22,7 +22,7 @@ port forwarding, CGNAT and the Tailscale / ZeroTier route.
   an incompatible version ("This server needs a newer game ... Please update with the
   launcher."), and the host closing the game ("The host closed the game.") all return
   players to the menu with a message; the host keeps running when clients leave.
-- Saved between sessions (0.8.0, network protocol 3, not yet released): the host keeps
+- Saved between sessions (0.8.0, network protocol 3): the host keeps
   where each player stood, which way they looked and what they carried, and what lies on
   the ground. Coming back to the same server (or a friend's hosted game) puts you back.
   No accounts: each copy of the game has an identity file (`user://identity.cfg`) and the
