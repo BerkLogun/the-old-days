@@ -14,6 +14,8 @@ func run() -> void:
 	_test_parse()
 	_test_cache()
 	_test_remembered_fields()
+	await _test_menu()
+	await _test_fetch_failure()
 
 
 static func _entry(server_name: String, address: String, port: int) -> Dictionary:
@@ -109,3 +111,105 @@ func _test_remembered_fields() -> void:
 	check(Settings.last_port == 7777 and Settings.last_player_name == "", "out-of-range port and non-text name are ignored")
 	Settings.reset()
 	Settings.save()
+
+
+func _menu() -> MainMenu:
+	var menu := (load("res://game/ui/main_menu.tscn") as PackedScene).instantiate() as MainMenu
+	add_child(menu)
+	return menu
+
+
+func _rows(menu: MainMenu) -> Array[Node]:
+	return menu.get_node("%ServerRows").get_children()
+
+
+func _row_button(row: Node) -> Button:
+	return row.get_child(row.get_child_count() - 1) as Button
+
+
+func _test_menu() -> void:
+	print("Server list in the main menu")
+	Settings.reset()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(MainMenu.cache_path))
+	var menu := _menu()
+	await get_tree().process_frame
+	var rows := _rows(menu)
+	check(rows.size() == 1 and (rows[0].get_child(0) as Label).text == "The Old Days",
+			"with no cache the official server is listed")
+	check((menu.get_node("%AddressEdit") as LineEdit).text == MainMenu.DEFAULT_ADDRESS
+			and (menu.get_node("%PortEdit") as LineEdit).text == "7777", "manual fields have their defaults")
+
+	var joins: Array = []
+	menu.join_requested.connect(func(player_name: String, address: String, port: int) -> void:
+		joins.append([player_name, address, port]))
+	(menu.get_node("%NameEdit") as LineEdit).text = ""
+	_row_button(rows[0]).emit_signal("pressed")
+	check(joins.is_empty() and (menu.get_node("%StatusLabel") as Label).text == "Enter a name first.",
+			"a server's Join without a name asks for one")
+
+	(menu.get_node("%NameEdit") as LineEdit).text = " Berk "
+	_row_button(rows[0]).emit_signal("pressed")
+	check(joins == [["Berk", "92.5.57.199", 7777]], "a server's Join joins it")
+	check(Settings.last_player_name == "Berk", "the name is remembered")
+
+	menu.set_busy(true)
+	check(_row_button(rows[0]).disabled, "server buttons are disabled while connecting")
+	menu.set_busy(false)
+
+	# The update server's answer replaces the list and is cached.
+	var body := JSON.stringify({"version": 1, "servers": [
+		{"name": "One", "address": "1.1.1.1", "port": 7777},
+		{"name": "Two", "address": "two.example.net", "port": 7800}]}).to_utf8_buffer()
+	menu._on_servers_fetched(HTTPRequest.RESULT_SUCCESS, 200, body)
+	await get_tree().process_frame
+	rows = _rows(menu)
+	check(rows.size() == 2 and (rows[1].get_child(0) as Label).text == "Two", "a fetched list is shown")
+	check(ServerList.load_cache(MainMenu.cache_path).size() == 2, "a fetched list is cached")
+	for bad: Array in [[HTTPRequest.RESULT_SUCCESS, 404, body], [HTTPRequest.RESULT_CANT_CONNECT, 0, PackedByteArray()],
+			[HTTPRequest.RESULT_SUCCESS, 200, "<html>oops</html>".to_utf8_buffer()]]:
+		menu._on_servers_fetched(bad[0], bad[1], bad[2])
+	await get_tree().process_frame
+	check(_rows(menu).size() == 2, "an error page or no answer keeps the list shown")
+	_row_button(_rows(menu)[1]).emit_signal("pressed")
+	check(joins.back() == ["Berk", "two.example.net", 7800], "a fetched server's Join uses its port")
+
+	# Manual join is remembered; a new menu (next launch) starts from the cache
+	# and the remembered fields.
+	(menu.get_node("%AddressEdit") as LineEdit).text = "192.168.1.20"
+	(menu.get_node("%PortEdit") as LineEdit).text = "7801"
+	menu.get_node("%JoinButton").emit_signal("pressed")
+	menu.queue_free()
+	Settings.reset()
+	Settings.load_from_disk()
+	var again := _menu()
+	await get_tree().process_frame
+	check((again.get_node("%NameEdit") as LineEdit).text == "Berk"
+			and (again.get_node("%AddressEdit") as LineEdit).text == "192.168.1.20"
+			and (again.get_node("%PortEdit") as LineEdit).text == "7801", "name, address and port are filled in again")
+	check(_rows(again).size() == 2, "the cached list is shown before any fetch")
+	again.queue_free()
+	await get_tree().process_frame
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(MainMenu.cache_path))
+	Settings.reset()
+	Settings.save()
+
+
+## A real request to a port nobody listens on: the built-in list stays and
+## nothing errors; then a menu freed while its request is out.
+func _test_fetch_failure() -> void:
+	print("Server list fetch failure")
+	MainMenu.list_url = "http://127.0.0.1:9/servers.json"
+	var menu := _menu()
+	var deadline := Time.get_ticks_msec() + 8000
+	while menu.find_children("*", "HTTPRequest", false, false).size() > 0 and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	check(menu.find_children("*", "HTTPRequest", false, false).is_empty(), "the failed request finishes")
+	check(_rows(menu).size() == 1 and (_rows(menu)[0].get_child(0) as Label).text == "The Old Days",
+			"an unreachable update server leaves the official server listed")
+	menu.queue_free()
+	var early := _menu()
+	early.queue_free()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	check(true, "a menu closed while its request is out is freed without errors")
+	MainMenu.list_url = ""
