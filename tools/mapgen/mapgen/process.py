@@ -651,11 +651,16 @@ def run(cfg) -> dict:
 
 	ordered = [features[k] for k in sorted(features)]
 	stats = build_stats(ordered, cfg)
+	stats["overlapping_buildings"] = _building_overlaps(ordered)
 	for f in ordered:
 		f.pop("_geom")
 
 	if assembly_problems:
 		warnings.append(f"osm: {len(assembly_problems)} multipolygon(s) with open rings or missing members")
+	overlaps = stats["overlapping_buildings"]
+	if overlaps:
+		warnings.append(f"osm: {len(overlaps)} pair(s) of building footprints overlap in the source "
+			f"({sum(o['area_m2'] for o in overlaps):.1f} m² in all); kept as mapped")
 	stats.update({
 		"map_id": cfg.map_id,
 		"repaired": repaired,
@@ -778,3 +783,21 @@ def build_stats(features: list[dict], cfg) -> dict:
 			for f in features if f["kind"] == "poi").items())),
 		"estimated": {"features": sum(1 for f in features if f["estimated"]), "props": dict(sorted(est_props.items()))},
 	}
+
+
+def _building_overlaps(ordered: list[dict]) -> list[dict]:
+	"""Pairs of non-part building footprints that overlap each other in the source data
+	(an OSM mapping issue). Reported, never changed: the generator keeps what was mapped."""
+	from shapely.strtree import STRtree
+	blds = [f for f in ordered if f["kind"] == "building" and not f["props"].get("part")]
+	geoms = [f["_geom"] for f in blds]
+	tree = STRtree(geoms)
+	out = []
+	for i, g in enumerate(geoms):
+		for j in sorted(int(k) for k in tree.query(g)):
+			if j <= i:
+				continue
+			area = g.intersection(geoms[j]).area
+			if area > 0.01:
+				out.append({"ids": [blds[i]["id"], blds[j]["id"]], "area_m2": round(area, 2)})
+	return out

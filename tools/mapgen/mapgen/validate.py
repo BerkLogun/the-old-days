@@ -1158,6 +1158,28 @@ def _flat_numbers(obj: Any):
 		yield obj
 
 
+def _explained_by_source_overlap(d: MapData, bad: list[dict]) -> set[str]:
+	"""Ids in [bad] whose extra/missing roof area is no larger than the area their source
+	footprint shares with other source footprints."""
+	if not bad:
+		return set()
+	from shapely.geometry import shape
+	from shapely.strtree import STRtree
+	blds = [f for f in d.features_of("building") if f.get("geometry")]
+	geoms = [shape(f["geometry"]) for f in blds]
+	tree = STRtree(geoms)
+	index = {f["id"]: i for i, f in enumerate(blds)}
+	out = set()
+	for r in bad:
+		i = index.get(r["id"])
+		if i is None or r.get("generated_area") is None:
+			continue
+		shared = sum(geoms[i].intersection(geoms[j]).area for j in tree.query(geoms[i]) if j != i)
+		if shared > 0.01 and abs(r["generated_area"] - r["source_area"]) <= shared + 0.01 * r["source_area"]:
+			out.add(r["id"])
+	return out
+
+
 def check_footprints(d: MapData) -> Check:
 	rows = building_measurements(d)
 	if rows is None:
@@ -1177,10 +1199,20 @@ def check_footprints(d: MapData) -> Check:
 			"area_error": _round(r["area_error"], 4), "centroid_shift": _round(r["centroid_shift"])}
 			for r in sorted(bad, key=lambda r: -r["area_error"])[:10]],
 	}
-	if missing or bad:
+	# Where source footprints overlap each other (an OSM data issue, reported by process
+	# as "overlapping_buildings"), the neighbour's roof lies inside this footprint and the
+	# measured outline grows by up to the overlap: a warning about the data, not a failure.
+	explained = _explained_by_source_overlap(d, bad)
+	values["explained_by_source_overlap"] = sorted(explained)
+	bad_real = [r for r in bad if r["id"] not in explained]
+	if missing or bad_real:
 		return Check("building_footprints", FAIL,
 			f"{len(bad)} of {len(measured)} roof outlines differ from the source footprint (> 1 % area or > 0.5 m centroid); "
 			f"{len(missing)} buildings have no roof", values)
+	if bad:
+		return Check("building_footprints", WARN,
+			f"{len(bad)} of {len(measured)} roof outlines differ only where source footprints overlap each other "
+			f"(OSM data: {', '.join(sorted(explained))}); every other outline = footprint", values)
 	return Check("building_footprints", PASS,
 		f"{len(measured)} buildings: roof outline = footprint (max area error {errs.max() * 100:.3f} %, "
 		f"max centroid shift {shifts.max():.3f} m)", values)

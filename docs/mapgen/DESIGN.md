@@ -241,7 +241,7 @@ buildings:
   foundation_m: 0.5               # walls reach this far below the lowest ground point
   min_height_m: 2.5
   default_levels: {default: 4, apartments: 5, residential: 4, house: 2, detached: 2, commercial: 3, retail: 2,
-                   school: 3, mosque: 1, garage: 1, garages: 1, shed: 1, roof: 1, kiosk: 1, construction: 4}
+                   school: 3, mosque: 3, garage: 1, garages: 1, shed: 1, roof: 1, kiosk: 1, construction: 4}
   facade_bay_m: 3.0
 roads:
   widths_m: {motorway: 14, trunk: 12, primary: 12, secondary: 10, tertiary: 8, residential: 6.5,
@@ -260,3 +260,28 @@ vegetation:
   park_tree_spacing_m: 9.0        # 0 disables procedural trees
 export:
   godot_import: true
+
+## Implementation notes (v0.1, as built — these refine the contract above)
+
+- Spawn points in `meshes/manifest.json`: `[x, y, z, heading]`, heading counter-clockwise from east
+  (`atan2(dy, dx)`), z = walkable surface. Godot yaw = heading − π/2; markers sit 0.1 m above the surface.
+- `processed/`: lines clipped into pieces stay one feature (MultiLineString). `generated_at` = newest source
+  `retrieved_at` (so reruns are byte-identical). `terrain.npz` heights are local z at the DEM's native spacing
+  (dx ≠ dy). Water polygons are `area` with `area_type: water`; `kind: water` is waterway lines only;
+  pedestrian highway polygons are `path` with `area: true`. `stats.json` lists `overlapping_buildings`
+  (source footprints that overlap; kept as mapped). npz files are written with fixed zip timestamps
+  (`process.write_npz`, chunks' own writer) — never `np.savez` (wall-clock timestamps).
+- Height rule: type/global defaults are levels × level_height (no roof_extra); levels-derived heights add
+  roof_extra. Unknown `sidewalk` tag = both sides for trunk…residential (+ `_link`), a module constant in ground.py.
+- `generate` exposes `ctx.ground_layers` (shapely: roads, sidewalks, pedestrian, paths, plazas, green,
+  buildings, road_lines) to the building/vegetation builders. Layer priority roads > sidewalks > pedestrian/paths
+  > plazas/parking > green; lower layers have the higher ones (and buildings) subtracted. Plazas/parking go into
+  the `Paths` object. Faces < 1e-6 m² are dropped after welding. Terrain simplification is uniform coarsening
+  (no chunk-border cracks); collision grid is refined until it deviates ≤ 0.05 m from the render surface.
+- Buildings: balcony bays get a 1 m balcony box; exposed basement storeys where the ground drops ≥ 2 m;
+  rooftop solar heaters (decoration). Trees are one `Trees`/`TreeCollision` part per chunk.
+- Export writes a `.glb.import` per chunk (`generate_lods=false`: an LOD of the terrain would poke through
+  roads 3 cm above it). `features.json` lists `chunks` (a clipped feature spans several), not `chunk`.
+  `map.json` `files` = sha256 per output file (relative paths, excluding itself and `.import` files).
+- Validate keeps determinism hashes in `work/<map>/validate/hashes.json` (export replaces the output dir).
+  A footprint mismatch explained by overlapping source footprints is a warning, not a failure.

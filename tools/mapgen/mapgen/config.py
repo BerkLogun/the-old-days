@@ -25,7 +25,7 @@ MAP_ID_RE = re.compile(r"^[a-z0-9_]+$")
 
 DEFAULT_LEVELS = {
 	"default": 4, "apartments": 5, "residential": 4, "house": 2, "detached": 2, "commercial": 3, "retail": 2,
-	"school": 3, "mosque": 1, "garage": 1, "garages": 1, "shed": 1, "roof": 1, "kiosk": 1, "construction": 4,
+	"school": 3, "mosque": 3, "garage": 1, "garages": 1, "shed": 1, "roof": 1, "kiosk": 1, "construction": 4,
 }
 ROAD_WIDTHS = {
 	"motorway": 14, "trunk": 12, "primary": 12, "secondary": 10, "tertiary": 8, "residential": 6.5,
