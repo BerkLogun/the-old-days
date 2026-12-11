@@ -216,7 +216,7 @@ game state does not (that is the host's save, PERSISTENCE.md).
 
 ## Persistence
 
-Since 0.8.0 (not yet released) the host keeps players and the ground between
+Since 0.8.0 the host keeps players and the ground between
 sessions; details, the file format and the trust model in
 [PERSISTENCE.md](PERSISTENCE.md). All of it is in `game/persistence/`:
 

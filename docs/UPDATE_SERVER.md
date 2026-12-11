@@ -5,7 +5,7 @@ how the server that hands it to the launcher is deployed. The formats
 (manifest, signatures, server layout) are the contract in
 [UPDATE_SYSTEM.md](UPDATE_SYSTEM.md); this file is the how-to.
 
-**Status (2026-12-10): deployed.** `https://olddays-updates.berkod.dev`
+**Status (2026-12-11): deployed.** `https://olddays-updates.berkod.dev`
 serves the `stable` channel from the Coolify application `olddays-updates`
 (project `olddays`, environment `production`), image
 `ghcr.io/berklogun/olddays-updates:1`, data in `/srv/olddays-updates` on the
@@ -16,10 +16,12 @@ VPS. Releases so far:
 | 2026-12-10 | 0.6.0 | 1.0.0, then 1.0.1 | first launcher release; manifest re-signed to require launcher 1.0.1 (macOS microphone fix) |
 | 2026-12-10 | 0.6.1 | 1.0.1 | microphone works after the first-time permission without a restart |
 | 2026-12-10 | 0.7.0 | 1.0.1 | fresh cigarettes and beer at the bakkal (the crates in front of the shop) |
+| 2026-12-11 | 0.8.0 | 1.0.1 | the game remembers players and the ground between sessions; network protocol 3, so the dedicated server was redeployed with it |
 
 The launchers are attached to the GitHub release `v0.6.0` (now 1.0.1). The
-dedicated server runs image `0.6.1-4f6e754` (protocol 2, which 0.6.0 to 0.7.0
-all speak): the 0.7.0 game code with the version not yet bumped.
+dedicated server runs image `0.8.0-a8d0bb5` (protocol 3): 0.7.0 and older
+clients are told to update when they try to join it. 0.8.0 is not marked
+mandatory, so an older install can still start and host its own game.
 
 ## What the update server is
 
