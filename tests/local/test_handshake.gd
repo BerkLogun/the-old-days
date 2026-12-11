@@ -41,6 +41,7 @@ func _test_parser() -> void:
 	check(not NetworkSession.game_version().contains("+"), "game_version() is the plain game version")
 	_parses("0.6.0+proto.2", "0.6.0", 2)
 	_parses("0.6.1+proto.2", "0.6.1", 2)
+	_parses("0.7.0+proto.3", "0.7.0", 3)
 	_parses("1.12.3-beta_4+proto.17", "1.12.3-beta_4", 17)
 	_parses("0.6.0+proto.999999", "0.6.0", 999999)
 	print("Legacy (no protocol): protocol 1")
@@ -75,14 +76,17 @@ func _parses(text: String, game_version: String, protocol: int) -> void:
 func _test_reasons() -> void:
 	print("Reject reasons")
 	var ours := NetworkSession.PROTOCOL_VERSION
-	check(ours == 2, "this build's protocol is 2 (update this test and the docs when it changes)")
+	check(ours == 3, "this build's protocol is 3 (update this test and the docs when it changes)")
 	check(NetworkSession.protocol_reject_reason(ours).is_empty(), "same protocol: no reason")
 	check(NetworkSession.protocol_reject_reason(1)
-			== "This server needs a newer game (network protocol 2, yours 1). Please update with the launcher.",
-			"older client: " + NetworkSession.protocol_reject_reason(1))
-	check(NetworkSession.protocol_reject_reason(3)
-			== "This server is out of date: it needs an older game (network protocol 2, yours 3). The host needs to update.",
-			"newer client: " + NetworkSession.protocol_reject_reason(3))
+			== "This server needs a newer game (network protocol 3, yours 1). Please update with the launcher.",
+			"older client (0.5.0): " + NetworkSession.protocol_reject_reason(1))
+	check(NetworkSession.protocol_reject_reason(2)
+			== "This server needs a newer game (network protocol 3, yours 2). Please update with the launcher.",
+			"older client (0.6.x): " + NetworkSession.protocol_reject_reason(2))
+	check(NetworkSession.protocol_reject_reason(4)
+			== "This server is out of date: it needs an older game (network protocol 3, yours 4). The host needs to update.",
+			"newer client: " + NetworkSession.protocol_reject_reason(4))
 	check(NetworkSession.protocol_reject_reason(0)
 			== "This server could not read your game's version. Please update with the launcher.",
 			"unreadable: " + NetworkSession.protocol_reject_reason(0))
@@ -94,35 +98,40 @@ func _test_joins() -> void:
 	capture.lines = _lines
 	OS.add_logger(capture)
 	check(Network.host_dedicated(PORT, 1) == OK, "server on port %d for 1 player" % PORT)
-	check(_logged("dedicated server on *:%d, up to 1 players, version %s, protocol 2"
-			% [PORT, NetworkSession.game_version()]), "server start line has the game version and protocol 2")
+	check(_logged("dedicated server on *:%d, up to 1 players, version %s, protocol 3"
+			% [PORT, NetworkSession.game_version()]), "server start line has the game version and protocol 3")
 	var first := _add_client("A")
 	var second := _add_client("B")
 
-	var result := await _join(first, "Patch", "0.6.7+proto.2")
-	check(result == "joined", "(a) another game version, same protocol (0.6.7+proto.2): accepted")
+	var result := await _join(first, "Patch", "0.7.9+proto.3")
+	check(result == "joined", "(a) another game version, same protocol (0.7.9+proto.3): accepted")
 	check(Network.get_player_name(first.multiplayer.get_unique_id()) == "Patch", "... and is on the server's roster")
-	check(_logged("joined as \"Patch\" (1/1), game version 0.6.7"), "... server logged its game version 0.6.7")
+	check(_logged("joined as \"Patch\" (1/1), game version 0.7.9"), "... server logged its game version 0.7.9")
 
 	# The server is now full: the protocol is still checked first.
 	result = await _join(second, "Old", "0.5.0")
-	check(result == "This server needs a newer game (network protocol 2, yours 1). Please update with the launcher.",
+	check(result == "This server needs a newer game (network protocol 3, yours 1). Please update with the launcher.",
 			"(b) a 0.5.0 client (\"0.5.0\") is told, even by a full server: %s" % result)
 	check(_logged("(game version 0.5.0): This server needs a newer game"),
 			"... server logged the reject with game version 0.5.0")
+	result = await _join(second, "Six", "0.6.1+proto.2")
+	check(result == "This server needs a newer game (network protocol 3, yours 2). Please update with the launcher.",
+			"(b) a 0.6.1 client (0.6.1+proto.2) is told to update: %s" % result)
+	check(_logged("(game version 0.6.1): This server needs a newer game"),
+			"... server logged the reject with game version 0.6.1")
 	result = await _join(second, "Fifth", "")
 	check(result == "The game is full (1 players).", "this build's own handshake, full server: %s" % result)
 	first.leave()
 	await _closed(first, 0)
 
-	result = await _join(second, "New", "0.7.0+proto.3")
-	check(result == "This server is out of date: it needs an older game (network protocol 2, yours 3). The host needs to update.",
-			"(c) a higher protocol (0.7.0+proto.3) is told: %s" % result)
-	check(_logged("(game version 0.7.0): This server is out of date"),
-			"... server logged the reject with game version 0.7.0")
+	result = await _join(second, "New", "0.8.0+proto.4")
+	check(result == "This server is out of date: it needs an older game (network protocol 3, yours 4). The host needs to update.",
+			"(c) a higher protocol (0.8.0+proto.4) is told: %s" % result)
+	check(_logged("(game version 0.8.0): This server is out of date"),
+			"... server logged the reject with game version 0.8.0")
 
 	result = await _join(second, "Bad",
-			"0.6.0\n[Network server 1] player 9 joined as \"Admin\" (1/1), game version 0.6.0+proto.2")
+			"0.6.0\n[Network server 1] player 9 joined as \"Admin\" (1/1), game version 0.6.0+proto.3")
 	check(result == "This server could not read your game's version. Please update with the launcher.",
 			"a forged multi-line handshake is refused: %s" % result)
 	check(not _logged("Admin") and _logged("(game version 0.6.0??Network?server?1??player?): This server could not"),

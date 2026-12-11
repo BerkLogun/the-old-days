@@ -40,6 +40,59 @@ will be dealt with, or why it is accepted.
   (extrapolation) until the late snapshot arrives. Your own movement is
   unaffected.
 
+- **Saving (0.7.0, not yet released) trusts a bearer secret sent in the
+  clear.** A player is whoever has their `identity.cfg`: the id and secret go
+  over ENet unencrypted, so someone who can read the traffic can copy them and
+  play as that player on that server. Losing the file loses the character
+  everywhere; copying it clones it (online at the same time, the second copy
+  plays unsaved). Fine among friends; real accounts or an encrypted transport
+  would be the fix. Details: docs/PERSISTENCE.md, "Trust model".
+- **Rejoining within seconds of a crash plays unsaved.** The server still
+  counts the crashed connection (until its ~8 s timeout) as playing that
+  identity, and a second connection with an identity in use is anonymous (the
+  rule for two game windows on one PC). The crashed connection's state is
+  saved when it times out, so nothing is lost; the rejoined session just isn't
+  saved. Letting the newer connection take the record over would fix it.
+- **A restored look direction can flick back for a moment.** After a restore
+  the server drops the inputs it had queued, but the owner's inputs already
+  on the way (sent before `_restore_pose` arrived) still carry the old yaw and
+  pitch, so others may see the head turn back for a few frames.
+- **Saved dropped items never expire.** They stay through restarts until
+  picked up or pushed out by the 48-item cap, lit butts included (they come
+  back lit).
+- **A saved position is not checked against the map.** Only the 320 m range is
+  checked; if the level changes under a saved spot, the player is put there
+  anyway (inside a new wall, above a removed floor). A level change should
+  come with clearing or moving saved positions.
+- **A server that dies without its stop file loses up to one autosave
+  interval** (60 s by default) for the players still in the game; players who
+  left before were saved as they left.
+- **The save is one JSON file, rewritten whole on the main thread** at every
+  save (a player leaving, an autosave that found a change). Small today (about
+  700 bytes per identity); at the 2000-identity cap about 1.4 MB per write. Revisit with many
+  players (a write off the main thread, or a database).
+- **Made-up identities can wear a save down slowly.** A new identity costs a
+  client nothing. New records only come out of a budget (a burst of 8, then 30
+  an hour, shared by everyone) and players in the game are never pushed out,
+  but a client reconnecting with fresh identities for days could still fill
+  the 2000 places and then push out the players not seen for longest, and
+  real newcomers during such a flood are refused (they play unsaved). There is
+  no per-address limit yet.
+- **Two hosts sharing one save folder overwrite each other.** Two copies of
+  the game hosting at once from one user folder, or two servers with the same
+  `data-dir`, both write `save.json`; the last write wins and the other's
+  changes are lost. Give each its own `--data-dir`.
+- **Items picked up before identifying are lost on restore.** A returning
+  player's saved pockets replace what they carry. The game identifies at
+  session start, before anything can be picked up, so only a modified client
+  that delays its identify can hit this (the item is gone, not dropped).
+- **Nothing can edit the save while the server runs.** No command deletes,
+  renames or moves a saved player; edit `save.json` with the server stopped.
+- **The dedicated server on the VPS has no persistent `/data` yet.** The 0.7.0
+  image keeps its save in `/data`; Coolify needs a persistent storage there
+  before 0.7.0 is deployed, or every redeploy starts an empty save
+  (docs/DEDICATED_SERVER.md, "Deployment").
+
 - **No automatic reconnect.** After a lost connection, a server restart or a
   redeploy, players are back in the menu and join again by hand. A redeploy
   disconnects everyone (Coolify can't do rolling updates with a fixed host
@@ -98,7 +151,8 @@ will be dealt with, or why it is accepted.
   shared get_state/apply_state contract, but the world has no stateful static
   object yet (dropped items are spawned, and the spawner already brings late
   joiners up to date). Build it with the first door, seat or switch, so its
-  first user tests it.
+  first user tests it. Players, pockets and dropped items have the pair since
+  0.7.0, for saving (docs/PERSISTENCE.md).
 - **Asset scripts overwrite hand edits.** The three props are built by Python
   scripts next to their `.blend`; running a script again replaces the `.blend`
   and its texture. Fine while all art is scripted; once someone edits a

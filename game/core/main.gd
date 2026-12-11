@@ -28,6 +28,16 @@ extends Node
 ##   --port=PORT            port for --host / --join (default 7777)
 ##   --name=NAME            player name (default "Player")
 ##   --quit-after-seconds=N quit normally (like closing the window) after N s
+## Saving (docs/PERSISTENCE.md):
+##   --data-dir=DIR         where a host keeps its save (default user://; on a
+##                          dedicated server this is its data-dir option)
+##   --identity-file=PATH   this machine's identity (default user://identity.cfg)
+##   --no-persistence       save nothing and read no identity
+## A Main that is not the scene the game started with (a test or probe scene
+## put it there) saves nothing unless --data-dir or --identity-file says where,
+## and then uses only what was named: a host with no --data-dir saves nothing,
+## a player with no --identity-file doesn't identify. Tests never touch the
+## player's own save or identity.
 ## Network tuning, for benchmarks (every machine in a session must use the
 ## same --physics-hz; the others only matter where noted):
 ##   --physics-hz=N         physics ticks per second (default 60)
@@ -53,6 +63,8 @@ var _chat_box: ChatBox
 ## a dedicated server, which never records or plays sound).
 var _voice: VoiceClient
 var _server: DedicatedServer
+## Persistence settings for every World this Main loads (persistence_settings).
+var _persistence := {}
 
 @onready var _retro_screen: SubViewportContainer = %RetroScreen
 @onready var _game_viewport: SubViewport = %GameViewport
@@ -64,6 +76,7 @@ func _ready() -> void:
 	get_tree().auto_accept_quit = false
 	var options := parse_options(OS.get_cmdline_user_args())
 	_apply_tuning(options)
+	_persistence = persistence_settings(options, get_tree().current_scene != self)
 	if options.has("quit-after-seconds"):
 		get_tree().create_timer(float(options["quit-after-seconds"])).timeout.connect(quit)
 	if DedicatedServer.is_requested(options):
@@ -85,6 +98,47 @@ static func parse_options(args: PackedStringArray) -> Dictionary:
 		var parts := arg.trim_prefix("--").split("=", true, 1)
 		options[parts[0]] = parts[1] if parts.size() > 1 else ""
 	return options
+
+
+## What the World's PersistenceService gets (see the header):
+## {enabled, data_dir, identity_path, autosave_interval}. [param embedded]: Main
+## is not the scene the game started with. On a dedicated server,
+## [param server_config] (DedicatedServer.config_from) gives the folder and the
+## autosave interval, and [param environment] (DedicatedServer.read_environment)
+## counts as asking too.
+static func persistence_settings(options: Dictionary, embedded: bool, server_config := {},
+		environment := {}) -> Dictionary:
+	var settings := {
+		"enabled": true,
+		"data_dir": PersistenceService.default_data_dir,
+		"identity_path": PersistenceService.default_identity_path,
+		"autosave_interval": PersistenceService.DEFAULT_AUTOSAVE_INTERVAL,
+	}
+	if options.has("data-dir"):
+		settings.data_dir = str(options["data-dir"]).strip_edges()
+	if options.has("identity-file"):
+		settings.identity_path = str(options["identity-file"]).strip_edges()
+	if not server_config.is_empty():
+		settings.data_dir = server_config["data-dir"]
+		settings.autosave_interval = server_config["autosave-interval"]
+	var data_dir_named := options.has("data-dir") \
+			or (not server_config.is_empty() and environment.has("OLDDAYS_DATA_DIR"))
+	var asked := data_dir_named or options.has("identity-file")
+	if options.has("no-persistence") or (embedded and not asked):
+		settings.enabled = false
+		return settings
+	if embedded:
+		# Only what the command line named: the default of the other one is
+		# the player's own file. "" = that part stays off (PersistenceService).
+		if not data_dir_named:
+			settings.data_dir = ""
+		if not options.has("identity-file"):
+			settings.identity_path = ""
+		return settings
+	if String(settings.data_dir).is_empty() or String(settings.identity_path).is_empty():
+		push_warning("--data-dir and --identity-file need a path; nothing is saved.")
+		settings.enabled = false
+	return settings
 
 
 ## Applies the network tuning options (see the header).
@@ -115,6 +169,7 @@ func _notification(what: int) -> void:
 func quit() -> void:
 	if _server != null:
 		print("[Server] shutting down")
+	_save_hosted_world()
 	Network.leave()
 	if Network.is_closing():
 		await Network.transport_closed
@@ -184,6 +239,7 @@ func _open_chat() -> void:
 
 ## Leaves (or, as host, closes) the session and returns to the menu.
 func leave_session() -> void:
+	_save_hosted_world()
 	Network.leave()
 	show_main_menu()
 
@@ -201,6 +257,14 @@ func show_main_menu(message := "", is_error := false) -> void:
 	_menu.set_busy(false)
 	if not message.is_empty():
 		_menu.show_message(message, is_error)
+
+
+## Host: saves everyone before the session closes. Network.leave() on a host
+## tells nobody's player_left, so the players still in the game would
+## otherwise be saved only as of the last autosave.
+func _save_hosted_world() -> void:
+	if _world != null and Network.is_host():
+		_world.get_persistence().save_all()
 
 
 func is_world_loaded() -> bool:
@@ -258,6 +322,8 @@ func _load_world() -> void:
 		_ui.add_child(_chat_box)
 		_ui.move_child(_chat_box, 1)
 	_world = WORLD_SCENE.instantiate() as World
+	# Before adding it: a host's save is opened as the world enters the tree.
+	_world.get_persistence().configure(_persistence)
 	# Before adding it: the host's own player appears while the world enters the tree.
 	_world.local_player_changed.connect(_on_local_player_changed)
 	_game_viewport.add_child(_world)
@@ -278,6 +344,8 @@ func _start_dedicated_server(options: Dictionary) -> void:
 		printerr("[Server] bad configuration: %s" % config.error)
 		get_tree().quit(2)
 		return
+	_persistence = persistence_settings(options, get_tree().current_scene != self, config,
+			DedicatedServer.read_environment())
 	_server = DedicatedServer.new()
 	_server.name = "DedicatedServer"
 	add_child(_server)

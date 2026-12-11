@@ -23,7 +23,7 @@ tools/export_server.sh                       # build/server/olddays-server.arm64
 # The container image (from that export), and the same pushed for the VPS
 tools/build_server_image.sh                  # olddays-server:<version>
 tools/build_server_image.sh --push           # ghcr.io/berklogun/olddays-server
-docker run -p 7777:7777/udp olddays-server:0.6.0
+docker run -p 7777:7777/udp -v olddays-data:/data olddays-server:0.7.0
 ```
 
 Clients join it like any host: Join, the server's address, port 7777.
@@ -41,6 +41,14 @@ Command line (after `--`) or environment variable; the command line wins.
 | `--idle-fps` | `OLDDAYS_IDLE_FPS` | 10 | frame and physics rate while nobody is connected |
 | `--stop-file` | `OLDDAYS_STOP_FILE` | none | path; when it appears the server shuts down cleanly |
 | `--voice-range` | `OLDDAYS_VOICE_RANGE` | 20 | voice hearing distance in metres (3-100); the server forwards voice only this far + 2 m, and tells clients (docs/VOICE.md) |
+| `--data-dir` | `OLDDAYS_DATA_DIR` | `user://` (`/data` in the image) | folder of the save (`save.json`, docs/PERSISTENCE.md); created if missing; not a `res://` path |
+| `--autosave-interval` | `OLDDAYS_AUTOSAVE_INTERVAL` | 60 | seconds between saves of everyone still playing, 0 = off (players are also saved when they leave and when the server stops) |
+
+`--no-persistence` (command line only) turns saving off: no save is read or
+written and everyone plays unsaved. A server started from a test or probe
+scene saves nothing unless `--data-dir` or `OLDDAYS_DATA_DIR` names a folder,
+and reads no identity file unless `--identity-file` names one (the defaults
+are the player's own files; PERSISTENCE.md, "Off").
 
 A bad value stops the server at once with exit code 2 and a message; failing
 to open the port exits with code 1.
@@ -73,6 +81,16 @@ to open the port exits with code 1.
   (`application/run/flush_stdout_on_print`), so `docker logs` shows it live;
   server builds write no log file of their own
   (`debug/file_logging/enable_file_logging.dedicated_server=false`).
+- **Saving.** Players who identify themselves get back where they were and
+  what they carried, and what lies on the ground survives a restart
+  (`World/Persistence`, docs/PERSISTENCE.md). The save is written when a
+  player leaves, every `autosave-interval` and on a graceful stop; a server
+  killed without its stop file loses what changed since. A `save.json` that
+  is missing or unreadable after a crash is replaced by `save.json.bak` (the
+  log says so); an unreadable one is moved aside, and only with no good backup
+  is a new save started. A save written by a newer version is left alone
+  (that session saves nothing). None of these stops the server. Two servers
+  must not share a `data-dir`: they would overwrite each other's players.
 - **Graceful stop.** Godot can't catch SIGTERM: on Linux and macOS it dies at
   once (players see a timeout ~8 s later), and as PID 1 in a container it
   ignores it until Docker kills it. The container's entrypoint
@@ -107,9 +125,9 @@ the server logs each client's and never compares it. The first log line says
 what the server is:
 
 ```
-[Network server 1] dedicated server on *:7777, up to 4 players, version 0.6.0, protocol 2
-[Network server 1] player 1218257481 joined as "Ali" (1/4), game version 0.6.1
-[Network server 1] rejecting peer 1992988357 (game version 0.5.0): This server needs a newer game (network protocol 2, yours 1). Please update with the launcher.
+[Network server 1] dedicated server on *:7777, up to 4 players, version 0.7.0, protocol 3
+[Network server 1] player 1218257481 joined as "Ali" (1/4), game version 0.7.0
+[Network server 1] rejecting peer 1992988357 (game version 0.6.1): This server needs a newer game (network protocol 3, yours 2). Please update with the launcher.
 ```
 
 **The launcher never updates the server.** Players get the game from the
@@ -128,6 +146,9 @@ below). So:
 - 0.5.0 → 0.6.0 is such a release (protocol 1 → 2). A 0.5.0 server answers a
   0.6.0 client with its old message, "Version mismatch: host has 0.5.0, you
   have 0.6.0+proto.2."
+- 0.6.x → 0.7.0 is one too (protocol 2 → 3: the `World/Persistence` node and
+  its RPCs). 0.7.0 is not released yet; when it is, the server image must
+  go out with it, with the `/data` storage below in place first.
 
 Both ends also need the same scene tree: replication finds nodes
 by path. The test probes (`tests/social_probe.tscn`, `tests/sync_probe.tscn`)
@@ -287,7 +308,9 @@ nothing is built on the VPS.
 - **Image:** `docker/server/Dockerfile`, Debian 12 slim with the Linux ARM64
   export, 165 MB (the server binary is 67 MB of it). Runs as user `olddays`
   (uid 10001). Settings through `OLDDAYS_*` environment variables, as above;
-  the image sets port 7777, metrics every 60 s and the stop file.
+  the image sets port 7777, metrics every 60 s, the stop file and
+  `OLDDAYS_DATA_DIR=/data`. From 0.7.0 the image has a `/data` folder owned
+  by `olddays` and declares it a `VOLUME`: the save lives there.
 - **Registry:** GitHub Container Registry, private:
   `ghcr.io/berklogun/olddays-server`, tags `<version>-<commit>` (one per
   build, what Coolify deploys), `<version>` and `latest`. Pushing from this
@@ -310,6 +333,17 @@ nothing is built on the VPS.
     chat) earlier that day; `0.4.0-ab59d2f` (text chat) from 2026-12-09,
     `0.3.0-a963da1` before. Game 0.6.1 changed no netcode, so the server
     stayed on 0.6.0.
+  - **Persistent storage for `/data` (needed from 0.7.0, not set up yet).**
+    Without it Docker gives each new container an empty anonymous volume,
+    so every redeploy (which replaces the container) starts with an empty
+    save, and the old volumes pile up. In Coolify: the application →
+    Persistent Storage → add a volume with destination path `/data`. A Docker
+    volume takes the image folder's owner (uid 10001) when it is first
+    mounted; a bind mount to a host directory does not, and needs `chown
+    10001:10001` on that directory, or the server logs that it can't write
+    and plays unsaved. Check after the first deploy that `[Persistence]
+    saving to /data/save.json` is in the log and that the file survives a
+    redeploy.
   - With a host port mapped, Coolify can't do rolling updates: a redeploy
     stops the old container (players are told the server closed) and
     starts the new one. The server was unreachable for about 8 s.
@@ -484,8 +518,12 @@ answer, so `ping` doesn't work against the VPS.
 ## Tests
 
 - `tests/local/test_server.gd` (in `tests/test_local.tscn`): configuration
-  parsing and defaults, dedicated hosting with no player, player limit, a
-  listen server afterwards.
+  parsing and defaults (including `data-dir` and `autosave-interval`),
+  dedicated hosting with no player, player limit, a listen server afterwards.
+- `tests/run_persistence_test.sh` (in `tests/run_all.sh`): a server with a
+  scratch `--data-dir`, a player who changes things and leaves, the server
+  stopped with its stop file and started again, the player restored, a new
+  player starting fresh (docs/PERSISTENCE.md).
 - `tests/run_dedicated_test.sh` (in `tests/run_all.sh`): a server and four
   players; items, forged requests, the same state and drops everywhere,
   movement relayed, a late joiner, a fifth player refused as full, the stop
@@ -498,7 +536,8 @@ answer, so `ping` doesn't work against the VPS.
   memory by more than 10 MB, or the log has errors. Writes `metrics.csv`.
   With `docker` the server is the Linux ARM64 export in a container.
 - `tests/run_container_test.sh [image]` (needs Docker; not in `run_all.sh`):
-  the container image as the VPS runs it: non-root user, two players
+  the container image as the VPS runs it (with an anonymous `/data` volume,
+  removed afterwards): non-root user, two players
   joining through the published port, `docker stop` telling them the server
   closed and exiting 0 within 8 s, no errors (the release build's known
   shutdown line aside, KNOWN_ISSUES.md).

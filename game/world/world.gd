@@ -3,7 +3,9 @@ extends Node3D
 ## The playable level. Provides spawn locations, a place for dropped items and
 ## the InteractionService; knows nothing about networking itself (players and
 ## dropped items are created by the PlayerSpawner and DroppedItemSpawner
-## child nodes).
+## child nodes). The services are children too (Chat, Voice, Persistence);
+## Persistence is the last child, so the host's own player and the spawners
+## are ready when it starts.
 
 ## This machine's own player appeared (or left: null). The HUD follows it.
 signal local_player_changed(player: Player)
@@ -72,6 +74,12 @@ func get_chat() -> ChatService:
 func get_voice() -> VoiceService:
 	# Not an @onready var: players are spawned before this node's _ready.
 	return $Voice as VoiceService
+
+
+## Saved players and dropped items between sessions (see PersistenceService).
+func get_persistence() -> PersistenceService:
+	# Not an @onready var: players are spawned before this node's _ready.
+	return $Persistence as PersistenceService
 
 
 ## Host only. Drops [param item_id] (in [param state]) from [param hand_position];

@@ -7,10 +7,15 @@ extends Node
 ##   --probe-smoke-loop     lights a cigarette and keeps taking drags every 3 s
 ##   --probe-wander         walks in a big circle the whole time
 ##   --probe-spoof=NAME     tries to use and drop NAME's items (must be refused)
+##   --probe-look=YAW,PITCH turns to look that way (radians) when it starts
+##   --probe-walk=SECONDS   walks straight ahead for SECONDS when it starts, then stops
+##   --probe-persist        after the walk: drops its cigarette, opens a beer and
+##                          takes a sip, keeps holding it (tests/run_persistence_test.sh)
 ##   --probe-report=SECONDS prints what this machine saw, SECONDS after start
 ## Every probe logs each item event it sees ("[Social event]"), what it saw
 ## other players' items look like ("[Social seen]"), and in the report every
-## player's item state and the dropped items ("[Social state]", "[Social drop]").
+## player's item state, where each player stands and looks, and the dropped
+## items ("[Social state]", "[Social pose]", "[Social drop]").
 
 const MAIN_SCENE := "res://game/core/main.tscn"
 const PICK_UP := "PICK_UP"
@@ -38,6 +43,13 @@ const SMOKE_LOOP_SCRIPT := [
 ]
 ## Turn rate while wandering (rad/s): a circle of about 6 m radius at walking speed.
 const WANDER_TURN := 0.6
+const PERSIST_SCRIPT := [
+	[3.0, ItemHolder.Action.EQUIP, &"cigarette"],
+	[4.0, ItemHolder.Action.DROP],
+	[5.0, ItemHolder.Action.EQUIP, &"beer"],
+	[6.0, ItemHolder.Action.USE],  # open
+	[7.5, ItemHolder.Action.USE],  # sip
+]
 const DRINK_SCRIPT := [
 	[1.0, ItemHolder.Action.EQUIP, &"beer"],
 	[2.0, ItemHolder.Action.USE],  # open
@@ -84,6 +96,12 @@ func _process(delta: float) -> void:
 		_started = true
 		_start_ms = Time.get_ticks_msec()
 		_run_script()
+	if _started and _options.has("probe-walk"):
+		var walking := Time.get_ticks_msec() - _start_ms < float(_options["probe-walk"]) * 1000.0
+		if walking:
+			Input.action_press("move_forward")
+		elif Input.is_action_pressed("move_forward"):
+			Input.action_release("move_forward")
 	if _started and _options.has("probe-wander"):
 		var me := players.get_node_or_null(str(multiplayer.get_unique_id())) as Player
 		if me != null:
@@ -143,6 +161,11 @@ func _mark(seen: Dictionary, id: int, flag: String) -> void:
 
 func _run_script() -> void:
 	print("[Social] started as %d" % multiplayer.get_unique_id())
+	if _options.has("probe-look"):
+		var angles := (_options["probe-look"] as String).split(",")
+		_local_player().set_look(float(angles[0]), float(angles[1]))
+	if _options.has("probe-persist"):
+		_play(PERSIST_SCRIPT)
 	if _options.has("probe-smoke"):
 		_play(SMOKE_SCRIPT)
 	if _options.has("probe-drink"):
@@ -217,6 +240,10 @@ func _report() -> void:
 		var equipped := items.get_equipped_id()
 		print("[Social state] player=%s name=%s equipped=%s carried=%s" % [player.name,
 				(player as Player).player_name, equipped if equipped != &"" else &"none", " ".join(carried)])
+		var at := (player as Player).global_position
+		var look := (player as Player).get_look()
+		print("[Social pose] player=%s name=%s at=%.2f,%.2f,%.2f yaw=%.3f pitch=%.3f" % [player.name,
+				(player as Player).player_name, at.x, at.y, at.z, look.x, look.y])
 	for id in _moved:
 		print("[Social moved] player=%d metres=%.1f" % [id, _moved[id][1]])
 	if Network.is_host():

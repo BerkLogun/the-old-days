@@ -19,6 +19,14 @@ func _test_config() -> void:
 	check(defaults.port == 7777 and defaults["max-players"] == 4 and defaults.bind == "*"
 			and defaults["idle-fps"] == 10 and defaults["stop-file"] == "",
 			"defaults: port 7777, 4 players, all addresses, idle 10 fps, no stop file")
+	check(defaults["data-dir"] == "user://" and is_equal_approx(defaults["autosave-interval"], 60.0),
+			"defaults: save in user://, autosave every 60 s")
+	var saving := DedicatedServer.config_from({}, {"OLDDAYS_DATA_DIR": "/data", "OLDDAYS_AUTOSAVE_INTERVAL": "15"})
+	check(saving["data-dir"] == "/data" and is_equal_approx(saving["autosave-interval"], 15.0),
+			"OLDDAYS_DATA_DIR and OLDDAYS_AUTOSAVE_INTERVAL are read")
+	saving = DedicatedServer.config_from({"data-dir": "/tmp/x", "autosave-interval": "0"}, {"OLDDAYS_DATA_DIR": "/data"})
+	check(saving["data-dir"] == "/tmp/x" and saving["autosave-interval"] == 0.0,
+			"--data-dir wins over the environment; autosave 0 (off) is allowed")
 	var from_env := DedicatedServer.config_from({}, {"OLDDAYS_PORT": "7900", "OLDDAYS_MAX_PLAYERS": "2",
 			"OLDDAYS_BIND": "10.0.0.5", "OLDDAYS_METRICS_INTERVAL": "30"})
 	check(from_env.port == 7900 and from_env["max-players"] == 2 and from_env.bind == "10.0.0.5"
@@ -27,7 +35,8 @@ func _test_config() -> void:
 	var both := DedicatedServer.config_from({"port": "7901"}, {"OLDDAYS_PORT": "7900"})
 	check(both.port == 7901, "the command line wins over the environment")
 	for bad: Dictionary in [{"port": "abc"}, {"port": "0"}, {"port": "70000"}, {"max-players": "0"},
-			{"max-players": "33"}, {"idle-fps": "0"}, {"metrics-interval": "-1"}]:
+			{"max-players": "33"}, {"idle-fps": "0"}, {"metrics-interval": "-1"}, {"autosave-interval": "-5"},
+			{"autosave-interval": "soon"}, {"data-dir": ""}, {"data-dir": "  "}, {"data-dir": "res://saves"}]:
 		check(DedicatedServer.config_from(bad, {}).has("error"), "rejected: %s" % [bad])
 	check(DedicatedServer.is_requested({"server": ""}), "--server asks for a dedicated server")
 	check(not DedicatedServer.is_requested({"host": ""}) or OS.has_feature("dedicated_server"),

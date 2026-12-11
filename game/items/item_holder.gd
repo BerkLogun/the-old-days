@@ -26,6 +26,9 @@ signal state_changed
 ## What a player can ask for. EQUIP toggles: takes the item out, or puts it away.
 enum Action { EQUIP, USE, DROP }
 
+## The most things carried (the wire format counts them in a byte).
+const MAX_CARRIED := 255
+
 ## Items a new player carries.
 @export var starting_items: Array[ItemDefinition] = []
 
@@ -55,12 +58,16 @@ var net_bytes := PackedByteArray():
 
 var _encoding := false
 
+## Set by apply_state: the pockets were restored from a save, so _ready must
+## not refill them with starting items (an empty list is a real saved state).
+var _restored := false
+
 ## Host only: when the current action finishes.
 var _busy_until_ms := 0
 
 
 func _ready() -> void:
-	if multiplayer.is_server() and net_state.carried.is_empty():
+	if multiplayer.is_server() and not _restored and net_state.carried.is_empty():
 		var carried := []
 		for item in starting_items:
 			carried.append({"item": item.id, "state": item.initial_state()})
@@ -251,6 +258,98 @@ func receive(item_id: StringName, state: Dictionary) -> void:
 	var next := net_state.duplicate(true)
 	next.carried.append({"item": item_id, "state": state.duplicate(true)})
 	net_state = next
+
+
+## The pockets as plain data for a save: only strings, numbers, bools, arrays
+## and dictionaries, copied so later changes don't reach it. The busy timer is
+## not part of it (a half-played action just keeps its current state).
+func get_state() -> Dictionary:
+	var carried := []
+	for entry: Dictionary in net_state.carried:
+		carried.append({"id": String(entry.item), "state": entry.state.duplicate(true)})
+	return {"equipped": int(net_state.equipped), "carried": carried}
+
+
+## Host only: replaces the pockets (starting items included) with a saved
+## [method get_state]. The data may be hand-edited, stale or have been through
+## JSON (every number a float), so each piece is checked: unknown or repeated
+## ids are dropped, each state is rebuilt from the definition's initial state
+## (see [method state_from]), and [code]equipped[/code] must name an item that
+## can be held, else the hand is empty. An empty list stays empty.
+func apply_state(data: Dictionary) -> void:
+	assert(multiplayer.is_server(), "Only the host changes items.")
+	var carried := []
+	var seen := {}
+	# Saved index -> index after unknown items were dropped.
+	var new_index := {}
+	var raw: Variant = data.get("carried")
+	if raw is Array:
+		for i in (raw as Array).size():
+			var entry: Variant = raw[i]
+			if not entry is Dictionary or carried.size() >= MAX_CARRIED:
+				continue
+			var id: Variant = entry.get("id")
+			if not id is String and not id is StringName:
+				continue
+			var item := ItemCatalog.find(StringName(id))
+			if item == null or seen.has(item.id):
+				continue
+			seen[item.id] = true
+			new_index[i] = carried.size()
+			carried.append({"item": item.id, "state": state_from(item, entry.get("state"))})
+	var equipped := -1
+	var saved_equipped: Variant = _whole_number(data.get("equipped"))
+	if new_index.has(saved_equipped) and ItemCatalog.find(carried[new_index[saved_equipped]].item).is_holdable():
+		equipped = new_index[saved_equipped]
+	_restored = true
+	net_state = {"carried": carried, "equipped": equipped}
+
+
+## A state for [param item] built from [param saved] (anything, e.g. read from
+## a file): starts from the definition's initial_state(), so the keys, their
+## order and their types are exactly what the encoder expects, then takes each
+## saved value that has the right kind. Whole floats (JSON) become ints; an int
+## is kept within 0 and its initial value when that is positive (drags left,
+## sips left) and within what the wire holds otherwise. Unknown keys are
+## ignored, missing or unusable ones keep the initial value.
+static func state_from(item: ItemDefinition, saved: Variant) -> Dictionary:
+	var state := item.initial_state()
+	if not saved is Dictionary:
+		return state
+	for key: Variant in state.keys():
+		if not (saved as Dictionary).has(key):
+			continue
+		var value: Variant = saved[key]
+		var initial: Variant = state[key]
+		match typeof(initial):
+			TYPE_BOOL:
+				if value is bool:
+					state[key] = value
+				elif value is int or value is float:
+					state[key] = value != 0
+			TYPE_INT:
+				var number: Variant = _whole_number(value, true)
+				if number != null:
+					var low := 0 if initial > 0 else -32768
+					var high: int = initial if initial > 0 else 32767
+					state[key] = clampi(number, low, high)
+			TYPE_FLOAT:
+				if (value is int or value is float) and is_finite(value):
+					state[key] = float(value)
+			_:
+				if typeof(value) == typeof(initial):
+					state[key] = value.duplicate(true) if value is Array or value is Dictionary else value
+	return state
+
+
+## [param value] as an int if it is an int or a float that is a whole number
+## (what JSON makes of an int), otherwise -1 (or null when [param or_null]).
+static func _whole_number(value: Variant, or_null := false) -> Variant:
+	if value is int:
+		return value
+	if value is float and is_finite(value) and absf(value) < 1.0e9 and value == roundf(value):
+		return roundi(value)
+	return null if or_null else -1
 
 
 ## What USE will do right now, as a short verb for hints ("" if nothing).

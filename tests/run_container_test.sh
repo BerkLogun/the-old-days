@@ -23,7 +23,8 @@ NAME=olddays-container-test-$$
 LOGS="$(mktemp -d)"
 PIDS=()
 FAILURES=0
-cleanup() { kill -9 "${PIDS[@]}" 2>/dev/null; docker rm -f "$NAME" >/dev/null 2>&1; }
+# -v: also the container's anonymous /data volume (the image declares one).
+cleanup() { kill -9 "${PIDS[@]}" 2>/dev/null; docker rm -f -v "$NAME" >/dev/null 2>&1; }
 trap cleanup EXIT
 ok() { echo "  [ok] $1"; }
 fail() { echo "  [FAIL] $1"; FAILURES=$((FAILURES + 1)); }

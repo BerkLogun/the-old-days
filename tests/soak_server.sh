@@ -49,10 +49,10 @@ if [ "$MODE" = remote ]; then
 	server_log() { $SSH "sudo -n docker logs --since $SINCE \$(sudo -n docker ps --filter $FILTER --format '{{.Names}}' | head -1) 2>&1"; }
 elif [ "$MODE" = docker ]; then
 	docker run -d --name "$CONTAINER" -p $PORT:$PORT/udp -v "$PROJECT/build/server:/srv:ro" node:24-bookworm \
-		/srv/olddays-server.arm64 --headless -- --port=$PORT --metrics-interval=30 >/dev/null || exit 1
+		/srv/olddays-server.arm64 --headless -- --port=$PORT --metrics-interval=30 --no-persistence >/dev/null || exit 1
 	server_log() { docker logs "$CONTAINER" 2>&1; }
 else
-	"$GODOT" --headless --path "$PROJECT" -- --server --port=$PORT --metrics-interval=30 >"$LOGS/server.log" 2>&1 &
+	"$GODOT" --headless --path "$PROJECT" -- --server --port=$PORT --metrics-interval=30 --no-persistence >"$LOGS/server.log" 2>&1 &
 	SERVER_PID=$!
 	server_log() { cat "$LOGS/server.log"; }
 fi
