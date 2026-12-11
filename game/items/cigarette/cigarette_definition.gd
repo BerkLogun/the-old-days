@@ -13,6 +13,8 @@ const DRAG := &"drag"
 @export var lighter_id := &"lighter"
 @export var light_time := 1.8
 @export var drag_time := 2.6
+## Nicotine in one drag (Intoxication units; a cigarette is 10 drags).
+@export var nicotine_per_drag := 1.0
 
 
 func initial_state() -> Dictionary:
@@ -52,6 +54,10 @@ func use_verb(state: Dictionary) -> String:
 
 func drop_verb(state: Dictionary) -> String:
 	return "Flick it" if state.lit else "Drop"
+
+
+func intake(event: StringName) -> Dictionary:
+	return {Intoxication.NICOTINE: nicotine_per_drag} if event == DRAG else {}
 
 
 func duration_of(event: StringName) -> float:

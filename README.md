@@ -80,7 +80,14 @@ port forwarding, CGNAT and the Tailscale / ZeroTier route.
   - Left click uses what is in your hand: light the cigarette (lighter comes up, flame,
     ember catches), take a drag (hand to mouth, ember flares, smoke breathed out), open
     the can (tab), take a sip. A cigarette lasts 10 drags, a can 6 sips; the cigarette
-    burns down and smokes from the tip while lit.
+    burns down and smokes from the tip while lit. Holding the button keeps going: the
+    next drag or sip follows as soon as the last one is done.
+  - Drink a lot and you get tipsy, chain-smoke and you get a head rush
+    (`game/player/intoxication.gd`): your view sways and the retro screen pass wobbles,
+    doubles and darkens at the edges; other players see your upper body sway. Cosmetic
+    only: every machine adds up the sip/drag events it already receives, so there is
+    no new network message, movement is untouched and nothing is saved. Sober again
+    after a few minutes (the head rush within a minute).
   - `G` drops what is in your hand: an unlit cigarette, a smouldering butt, or a can
     (closed, open, or empty on its side). Dropped items stay on the ground for everyone,
     also for players who join later (at most 48; the oldest goes first).

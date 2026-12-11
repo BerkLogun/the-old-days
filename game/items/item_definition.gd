@@ -78,6 +78,12 @@ func drop_verb(_state: Dictionary) -> String:
 	return "Drop"
 
 
+## What [param event] puts into the player who did it, for Intoxication:
+## amounts by kind ({ "alcohol": 1.0 } for a sip of beer). Most events: none.
+func intake(_event: StringName) -> Dictionary:
+	return {}
+
+
 ## How long [param event] takes; the holder accepts nothing else meanwhile.
 func duration_of(event: StringName) -> float:
 	match event:

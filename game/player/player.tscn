@@ -14,6 +14,7 @@
 [ext_resource type="PackedScene" path="res://assets/models/characters/Character_Player_Base.glb" id="13_character"]
 [ext_resource type="PackedScene" path="res://assets/models/characters/Character_ArmFP_01.glb" id="14_arm"]
 [ext_resource type="Script" path="res://game/player/player_input.gd" id="15_input"]
+[ext_resource type="Script" path="res://game/player/intoxication.gd" id="16_intoxication"]
 
 [sub_resource type="CapsuleShape3D" id="Shape_body"]
 radius = 0.35
@@ -97,3 +98,6 @@ script = ExtResource("12_interactor")
 
 [node name="PlayerInput" type="Node" parent="."]
 script = ExtResource("15_input")
+
+[node name="Intoxication" type="Node" parent="."]
+script = ExtResource("16_intoxication")
