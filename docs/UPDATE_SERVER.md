@@ -20,6 +20,7 @@ VPS. Releases so far:
 | 2026-12-11 | 0.9.0 | 1.0.1 | server list in the main menu (one click to join), name and last address remembered; protocol still 3, the game server was not redeployed |
 | 2026-12-11 | 0.10.0 | 1.0.1 | hold the mouse button to keep smoking/drinking; drinking and chain-smoking make you tipsy / give a head rush (cosmetic); protocol still 3, the game server was not redeployed |
 | 2026-12-11 | 0.11.0 | 1.0.1 | holding keeps the can or cigarette at the lips (sip after sip, one long drag); protocol still 3, the game server was redeployed with it (`0.11.0-3819acf`) because the host now accepts a follow-on use |
+| 2026-12-11 | 0.12.0 | 1.0.1 | drunk with no ceiling (stronger, absurd screen effects), drunk players stagger and everyone sees it, smoke follows the mouth and grows with long drags; protocol still 3, the game server was not redeployed |
 
 The launchers are attached to the GitHub release `v0.6.0` (now 1.0.1). The
 dedicated server runs image `0.11.0-3819acf` (protocol 3): 0.7.0 and older
