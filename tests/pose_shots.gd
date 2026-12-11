@@ -1,5 +1,6 @@
 ## Visual check of the character animation: poses a remote player (walk and
-## run cycles, jump, holding, hand to mouth) and saves side-on screenshots.
+## run cycles, jump, holding, hand to mouth) and saves side-on screenshots,
+## then drunk (Intoxication sway) from the front.
 ## Needs a window (not --headless); keep it on top, macOS stops drawing
 ## covered windows:
 ##   godot --always-on-top --resolution 480x540 --path . res://tests/pose_shots.tscn -- --out=/some/folder
@@ -54,5 +55,17 @@ func _run() -> void:
 				animator.update_locomotion(pose[1], pose[2], STEP)
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png(_out.path_join("%s_%d.png" % [pose[0], frame]))
+	# Drunk, from the front: [name, dizziness, speed, frames].
+	var camera := get_viewport().get_camera_3d()
+	camera.position = Vector3(0.0, 1.0, -3.6)
+	camera.rotation_degrees = Vector3(0.0, 180.0, 0.0)
+	animator.set_upper_body(PlayerAnimator.UpperBody.FREE)
+	for drunk: Array in [["drunk", 1.2, 0.0, 2], ["wasted", 4.0, 0.0, 3], ["wasted_walk", 4.0, 2.5, 2]]:
+		animator.set_sway(drunk[1])
+		for frame in drunk[3]:
+			for i in (200 if frame == 0 else 40):
+				animator.update_locomotion(drunk[2], true, STEP)
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png(_out.path_join("%s_%d.png" % [drunk[0], frame]))
 	print("[Poses] saved to ", ProjectSettings.globalize_path(_out))
 	get_tree().quit()

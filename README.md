@@ -86,7 +86,15 @@ port forwarding, CGNAT and the Tailscale / ZeroTier route.
     use while the last one still plays). Let go and the hand comes down.
   - Drink a lot and you get tipsy, chain-smoke and you get a head rush
     (`game/player/intoxication.gd`): your view sways and the retro screen pass wobbles,
-    doubles and darkens at the edges; other players see your upper body sway. Cosmetic
+    doubles and darkens at the edges; other players see your upper body sway. No
+    ceiling: every few sips past "properly drunk" add a level, and the effects grow
+    with it (triple vision, colour swim, turning and zooming screen, faster sway).
+    Drunk, the walk wanders (sideways drift, stumbles, a wandering heading, shuffling
+    in place): the local player's own move inputs are bent (DrunkWalk), so the server
+    simulates the stagger and everyone sees it, with no extra traffic. Others also see
+    arms out for balance and a lolling head.
+    Breathed-out smoke follows the mouth and grows with the number of drags drawn
+    in one go. Cosmetic
     only: every machine adds up the sip/drag events it already receives, so there is
     no new network message, movement is untouched and nothing is saved. Sober again
     after a few minutes (the head rush within a minute).

@@ -44,10 +44,15 @@ Everyone has one cigarette, a lighter and one beer. The bottom of the screen
 always shows what the keys do right now.
 
 Drink a lot and you get tipsy: after a can or so the view starts to sway and
-see double, and others see you sway on your feet. Chain-smoke and you get a
-short head rush (the edges of the screen go dark). Both wear off by
-themselves: the smoke within a minute, the beer over a few minutes. It is
-only how things look; walking works as always.
+see double, and others see you sway on your feet. There is no limit: keep
+drinking and it gets worse and worse, into the absurd (triple vision,
+colours swimming, the street turning). Drunk, you can't walk straight
+either: your feet drift left and right, you stumble now and then, very drunk
+you shuffle about even standing still, and everyone sees you stagger with
+your arms out and your head lolling. Chain-smoke and you get a head rush
+(the edges of the screen go dark), and the longer you hold a drag, the more
+smoke you breathe out. Both wear off by themselves: the smoke within a couple
+of minutes, the beer slowly (the more you drank, the longer).
 
 
 PLAYING ON THE SERVER (easiest)
