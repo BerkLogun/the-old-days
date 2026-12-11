@@ -1,0 +1,59 @@
+[gd_scene load_steps=11 format=3]
+
+[ext_resource type="Script" path="res://game/world/world.gd" id="2_world"]
+[ext_resource type="Script" path="res://game/chat/chat_service.gd" id="10_chat"]
+[ext_resource type="Script" path="res://game/voice/voice_service.gd" id="11_voice"]
+[ext_resource type="Script" path="res://game/persistence/persistence_service.gd" id="12_persistence"]
+[ext_resource type="Script" path="res://game/network/player_spawner.gd" id="3_spawner"]
+[ext_resource type="Script" path="res://game/items/dropped_item_spawner.gd" id="4_drop_spawner"]
+[ext_resource type="Script" path="res://game/interaction/interaction_service.gd" id="5_interactions"]
+[ext_resource type="Environment" path="res://game/world/afternoon_environment.tres" id="6_environment"]
+[ext_resource type="Script" path="res://game/network/movement_replicator.gd" id="9_movement"]
+[ext_resource type="Script" path="res://tests/mapgen/generated_map_loader.gd" id="20_loader"]
+
+[node name="World" type="Node3D"]
+script = ExtResource("2_world")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = ExtResource("6_environment")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.819152, -0.368688, 0.439385, 0, 0.766044, 0.642788, -0.573576, -0.526541, 0.627507, 0, 20, 0)
+light_color = Color(1, 0.89, 0.72, 1)
+light_energy = 0.8
+shadow_enabled = true
+directional_shadow_max_distance = 60.0
+
+[node name="SpawnPoints" type="Node3D" parent="."]
+
+[node name="Map" type="Node3D" parent="."]
+script = ExtResource("20_loader")
+
+[node name="Players" type="Node3D" parent="."]
+
+[node name="PlayerSpawner" type="MultiplayerSpawner" parent="." node_paths=PackedStringArray("world")]
+spawn_path = NodePath("../Players")
+spawn_limit = 32
+script = ExtResource("3_spawner")
+world = NodePath("..")
+
+[node name="DroppedItems" type="Node3D" parent="."]
+
+[node name="DroppedItemSpawner" type="MultiplayerSpawner" parent="."]
+spawn_path = NodePath("../DroppedItems")
+script = ExtResource("4_drop_spawner")
+
+[node name="InteractionService" type="Node" parent="."]
+script = ExtResource("5_interactions")
+
+[node name="MovementReplicator" type="Node" parent="."]
+script = ExtResource("9_movement")
+
+[node name="Chat" type="Node" parent="."]
+script = ExtResource("10_chat")
+
+[node name="Voice" type="Node" parent="."]
+script = ExtResource("11_voice")
+
+[node name="Persistence" type="Node" parent="."]
+script = ExtResource("12_persistence")

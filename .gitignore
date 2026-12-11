@@ -18,3 +18,4 @@ __pycache__/
 # Signing keys never go in the repo (the public key is launcher/core/release_key.gd)
 *.pem
 *.key
+/generated_maps/

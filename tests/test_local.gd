@@ -22,6 +22,7 @@ const MODULES: Array[String] = [
 	"res://tests/local/test_intoxication.gd",
 	"res://tests/local/test_chat.gd",
 	"res://tests/local/test_chat_ui.gd",
+	"res://tests/local/test_map_view.gd",
 	"res://tests/local/test_voice.gd",
 	"res://tests/local/test_voice_client.gd",
 	"res://tests/local/test_voice_ui.gd",

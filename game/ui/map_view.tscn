@@ -1,0 +1,101 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://game/ui/map_view.gd" id="1_map"]
+[ext_resource type="Theme" path="res://game/ui/menu_theme.tres" id="2_theme"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBox_panel"]
+bg_color = Color(0.11, 0.094, 0.082, 0.96)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.79, 0.69, 0.53, 1)
+content_margin_left = 14.0
+content_margin_top = 10.0
+content_margin_right = 14.0
+content_margin_bottom = 10.0
+
+[node name="MapView" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme = ExtResource("2_theme")
+script = ExtResource("1_map")
+
+[node name="Dim" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.05, 0.04, 0.03, 0.55)
+
+[node name="Margin" type="MarginContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/margin_left = 40
+theme_override_constants/margin_top = 28
+theme_override_constants/margin_right = 40
+theme_override_constants/margin_bottom = 28
+
+[node name="Panel" type="PanelContainer" parent="Margin"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBox_panel")
+
+[node name="Rows" type="VBoxContainer" parent="Margin/Panel"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Header" type="HBoxContainer" parent="Margin/Panel/Rows"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="Title" type="Label" parent="Margin/Panel/Rows/Header"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.93, 0.79, 0.45, 1)
+theme_override_font_sizes/font_size = 22
+text = "MAP"
+text_overrun_behavior = 3
+
+[node name="Keys" type="Label" parent="Margin/Panel/Rows/Header"]
+layout_mode = 2
+size_flags_vertical = 8
+theme_override_colors/font_color = Color(0.79, 0.69, 0.53, 1)
+theme_override_font_sizes/font_size = 13
+text = "M / Esc close    Wheel or + - zoom    Drag to move    Space: back to me"
+horizontal_alignment = 2
+
+[node name="Canvas" type="Control" parent="Margin/Panel/Rows"]
+unique_name_in_owner = true
+clip_contents = true
+layout_mode = 2
+size_flags_vertical = 3
+mouse_default_cursor_shape = 13
+
+[node name="Footer" type="HBoxContainer" parent="Margin/Panel/Rows"]
+layout_mode = 2
+
+[node name="Legend" type="Label" parent="Margin/Panel/Rows/Footer"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.79, 0.69, 0.53, 1)
+theme_override_font_sizes/font_size = 12
+text = "Orange arrow: you    Blue dots: other players"
+
+[node name="Attribution" type="Label" parent="Margin/Panel/Rows/Footer"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.79, 0.69, 0.53, 1)
+theme_override_font_sizes/font_size = 12
+text = "© OpenStreetMap contributors"
+horizontal_alignment = 2

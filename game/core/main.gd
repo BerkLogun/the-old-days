@@ -4,11 +4,12 @@ extends Node
 ## moves between the main menu and the world in response to the menu and to
 ## the Network autoload.
 ##
-## Input ownership: menus (main menu, Esc pause menu) and the chat are UI and
-## get the keyboard and mouse; while none is open the local player's
-## PlayerInput has them. Main switches that input off while the pause menu or
-## the chat (open_chat key, Enter) is open, and points the HUD at the local
-## player when the World reports one.
+## Input ownership: menus (main menu, Esc pause menu), the chat and the map
+## are UI and get the keyboard and mouse; while none is open the local
+## player's PlayerInput has them. Main switches that input off while the pause
+## menu, the chat (open_chat key, Enter) or the map (toggle_map key, M; closed
+## by M or Esc) is open, and points the HUD at the local player when the World
+## reports one.
 ##
 ## Scene layout:
 ##   Main
@@ -49,16 +50,24 @@ const WORLD_SCENE: PackedScene = preload("res://game/world/world.tscn")
 const HUD_SCENE: PackedScene = preload("res://game/ui/hud.tscn")
 const PAUSE_MENU_SCENE: PackedScene = preload("res://game/ui/pause_menu.tscn")
 const CHAT_BOX_SCENE: PackedScene = preload("res://game/chat/chat_box.tscn")
+const MAP_VIEW_SCENE: PackedScene = preload("res://game/ui/map_view.tscn")
+## Said by the HUD when M is pressed where there is no map.
+const NO_MAP_TEXT := "No map for this place."
 
 ## How the game looks on screen (resolution, colour depth, dither, vertex
 ## wobble). Applied on start; call apply_render_profile() after changing it.
 @export var render_profile: RenderProfile = preload("res://game/core/render_profile.tres")
+
+## The world scene _load_world instances. Tests may point it at another
+## level (tests/mapgen/mapgen_world.tscn) before hosting; the game never does.
+var world_scene: PackedScene = WORLD_SCENE
 
 var _menu: MainMenu
 var _world: World
 var _hud: Hud
 var _pause_menu: PauseMenu
 var _chat_box: ChatBox
+var _map_view: MapView
 ## Microphone and other players' voices (null without a world, and always on
 ## a dedicated server, which never records or plays sound).
 var _voice: VoiceClient
@@ -179,13 +188,18 @@ func quit() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if _server != null or Network.state == NetworkSession.State.OFFLINE:
 		return
+	if event.is_action_pressed(&"toggle_map"):
+		toggle_map()
+		return
 	if event.is_action_pressed(&"open_chat"):
 		_open_chat()
 		return
 	if not event.is_action_pressed(&"ui_cancel"):
 		return
 	get_viewport().set_input_as_handled()
-	if _menu != null:
+	if _map_view != null:
+		close_map()  # Esc closes the map, without opening the pause menu
+	elif _menu != null:
 		leave_session()  # still connecting: Esc gives up
 	elif _pause_menu != null:
 		close_pause_menu()
@@ -200,6 +214,7 @@ func open_pause_menu() -> void:
 	# The menu needs the keyboard, which the chat's field would keep.
 	if _chat_box != null and _chat_box.is_open():
 		_chat_box.close()
+	_free_map_view()
 	_pause_menu = PAUSE_MENU_SCENE.instantiate() as PauseMenu
 	_pause_menu.resume_requested.connect(close_pause_menu)
 	_pause_menu.leave_requested.connect(leave_session)
@@ -229,9 +244,51 @@ func is_chat_open() -> bool:
 	return _chat_box != null and _chat_box.is_open()
 
 
+## Opens the map over the world (M), or closes it. Where there is no map
+## ([method World.get_map_info] is null: the street) the HUD says so.
+func toggle_map() -> void:
+	if _map_view != null:
+		close_map()
+	else:
+		open_map()
+
+
+## Opens the map (in play only: not behind a menu or while typing); the
+## player's input is off meanwhile, like under the pause menu.
+func open_map() -> void:
+	if _map_view != null or _world == null or _menu != null or _pause_menu != null or is_chat_open():
+		return
+	get_viewport().set_input_as_handled()
+	var info := _world.get_map_info()
+	if info == null:
+		if _hud != null:
+			_hud.flash(NO_MAP_TEXT)
+		return
+	_map_view = MAP_VIEW_SCENE.instantiate() as MapView
+	_ui.add_child(_map_view)
+	_map_view.setup(info, _world)
+	_set_player_input(false)
+
+
+## Closes the map and gives the mouse back to the player.
+func close_map() -> void:
+	if _free_map_view():
+		get_viewport().set_input_as_handled()
+		_set_player_input(_pause_menu == null and not is_chat_open())
+
+
+func is_map_open() -> bool:
+	return _map_view != null
+
+
+## The open map (null when closed).
+func get_map_view() -> MapView:
+	return _map_view
+
+
 ## Opens the chat field over the world (in play only: not behind a menu).
 func _open_chat() -> void:
-	if _chat_box == null or _menu != null or _pause_menu != null or _chat_box.is_open():
+	if _chat_box == null or _menu != null or _pause_menu != null or _map_view != null or _chat_box.is_open():
 		return
 	get_viewport().set_input_as_handled()
 	_chat_box.open()
@@ -321,7 +378,7 @@ func _load_world() -> void:
 		_chat_box.closed.connect(_on_chat_closed)
 		_ui.add_child(_chat_box)
 		_ui.move_child(_chat_box, 1)
-	_world = WORLD_SCENE.instantiate() as World
+	_world = world_scene.instantiate() as World
 	# Before adding it: a host's save is opened as the world enters the tree.
 	_world.get_persistence().configure(_persistence)
 	# Before adding it: the host's own player appears while the world enters the tree.
@@ -375,6 +432,7 @@ func get_voice_client() -> VoiceClient:
 
 func _unload_world() -> void:
 	_free_pause_menu()
+	_free_map_view()
 	_voice = null
 	if _world != null:
 		_world.queue_free()
@@ -400,6 +458,15 @@ func _free_pause_menu() -> bool:
 	return true
 
 
+func _free_map_view() -> bool:
+	if _map_view == null:
+		return false
+	_ui.remove_child(_map_view)
+	_map_view.queue_free()
+	_map_view = null
+	return true
+
+
 func _set_player_input(enabled: bool) -> void:
 	var player := _world.get_local_player() if _world != null else null
 	if player != null:
@@ -409,12 +476,12 @@ func _set_player_input(enabled: bool) -> void:
 func _on_local_player_changed(player: Player) -> void:
 	if _hud != null:
 		_hud.bind_player(player)
-	if player != null and (_pause_menu != null or is_chat_open()):
+	if player != null and (_pause_menu != null or is_chat_open() or _map_view != null):
 		player.get_input().enabled = false
 
 
 func _on_chat_closed() -> void:
-	if _pause_menu == null:
+	if _pause_menu == null and _map_view == null:
 		_set_player_input(true)
 
 

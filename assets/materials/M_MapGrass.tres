@@ -1,0 +1,11 @@
+[gd_resource type="ShaderMaterial" load_steps=3 format=3]
+
+[ext_resource type="Shader" path="res://shaders/retro_world.gdshader" id="1_shader"]
+[ext_resource type="Texture2D" path="res://assets/textures/mapgen/T_MapGrass.png" id="2_tex"]
+
+[resource]
+resource_name = "M_MapGrass"
+shader = ExtResource("1_shader")
+shader_parameter/albedo_texture = ExtResource("2_tex")
+shader_parameter/albedo_tint = Color(1, 1, 1, 1)
+shader_parameter/meters_per_tile = 6.0

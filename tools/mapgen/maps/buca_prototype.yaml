@@ -1,0 +1,17 @@
+# Phase 1 prototype: ~250 x 250 m street section in Atatürk Mahallesi (Buca, İzmir).
+# Hoca Ahmet Yesevi Caddesi (highway=secondary, lanes=2, sidewalk=both, surface=asphalt; the only
+# sidewalk-tagged street of the mahalle and its southern boundary) crosses the south-west corner
+# diagonally (~180 m in the box), so ~10 % of the box is the far side of the avenue, with buildings
+# on both sides. North-east of it: the 201/x, 202/x and 206/x Sokak residential grid (residential +
+# living_street, ~35 intersections, 178 buildings), two small parks, ~29 m of terrain relief, and
+# the only building of the mahalle with building:levels + height tags (202/8. Sokak).
+map_id: buca_prototype
+title: "Buca — Hoca Ahmet Yesevi Caddesi / 202. Sokak prototype"
+seed: 1
+area:
+  bbox: {south: 38.37297, west: 27.18536, north: 38.37521, east: 27.18822}
+  margin_m: 40
+  content_margin_m: 40
+chunk_size_m: 128
+buildings:
+  fill_sources: [microsoft]    # Microsoft ML footprints where OSM has no building
