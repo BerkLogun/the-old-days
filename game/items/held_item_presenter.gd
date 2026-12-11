@@ -71,14 +71,19 @@ func show_tool(tool: ItemModel, tool_marker: StringName, target_marker: StringNa
 	tool.visible = true
 
 
-## Adds [param scene] to the world at the mouth (e.g. breathed-out smoke).
-func spawn_at_mouth(scene: PackedScene) -> void:
+## Adds [param scene] to the world at the mouth (e.g. breathed-out smoke) and
+## returns it (null if there is no world). A node with a [code]follow[/code]
+## property is given the mouth, to keep following it.
+func spawn_at_mouth(scene: PackedScene) -> Node3D:
 	var world := get_tree().get_first_node_in_group(World.GROUP) as Node3D
 	if world == null:
-		return
+		return null
 	var node := scene.instantiate() as Node3D
+	if "follow" in node:
+		node.set(&"follow", _mouth())
 	world.add_child(node)
 	node.global_transform = _mouth().global_transform
+	return node
 
 
 # --- Subclass hooks -----------------------------------------------------------

@@ -31,6 +31,9 @@ const FP_IN_HAND := Vector3(-0.034, 0.012, -0.03)
 const FP_YAW_DEGREES := 12.0
 
 var _lit := false
+## Drags drawn in one go (held: each follows on the last); the breath out
+## after them is that much bigger.
+var _drags_in_a_row := 0
 var _glow := 0.0
 ## While lighting: not shown lit until the flame reaches it, even if the
 ## host's "lit" state arrives earlier.
@@ -78,10 +81,24 @@ func play(event: StringName, hands: HeldItemPresenter) -> void:
 			hands.at(LIGHTER_OFF_AT, lighter.set_flame.bind(false))
 		CigaretteDefinition.DRAG:
 			hands.pose(&"mouth")
+			_drags_in_a_row = _drags_in_a_row + 1 if hands.continuing else 1
 			# Drawing on it still: the ember keeps glowing.
 			hands.at(0.0 if hands.continuing else DRAG_GLOW_AT, flare.bind(DRAG_GLOW_TIME))
 			hands.at(DRAG_LOWER_AT, hands.pose.bind(&"hold"))
-			hands.at(EXHALE_AT, hands.spawn_at_mouth.bind(EXHALE_SCENE))
+			hands.at(EXHALE_AT, _exhale.bind(hands))
+
+
+## Breathes out what was drawn in: the more drags in a row, the more smoke.
+func _exhale(hands: HeldItemPresenter) -> void:
+	var smoke := hands.spawn_at_mouth(EXHALE_SCENE) as ExhaleSmoke
+	if smoke != null:
+		smoke.set_strength(_drags_in_a_row)
+	_drags_in_a_row = 0
+
+
+## How many drags the next breath out holds (for tests).
+func drags_in_a_row() -> int:
+	return _drags_in_a_row
 
 
 func end_event() -> void:

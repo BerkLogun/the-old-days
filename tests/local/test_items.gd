@@ -408,6 +408,8 @@ func _test_player_state(world: World, player: Player) -> void:
 			"the edge of the map is allowed, the yaw is wrapped")
 
 	items.net_state = {"carried": [], "equipped": -1}
+	# Sober: a drunk player's heading wanders (DrunkWalk) and would move the look.
+	player.get_intoxication().sober_up()
 	check(player.apply_state(_through_json(saved)) == true, "apply_state reports that a pose was applied")
 	await physics_steps(2)
 	check(player.global_position.distance_to(Vector3(10.5, 0.25, -8.75)) < 0.1

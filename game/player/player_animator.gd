@@ -56,10 +56,15 @@ const SIDES: Array[String] = ["R", "L"]
 @export var run_lean_degrees := 8.0
 ## How quickly limbs blend towards their target pose (per second).
 @export var blend_speed := 12.0
-## Upper-body sway when as dizzy as it gets (set_sway), sideways and
-## forward/back, in degrees at the chest.
-@export var sway_roll_degrees := 7.0
-@export var sway_pitch_degrees := 3.5
+## Upper-body sway at dizziness 1 (set_sway), sideways and forward/back, in
+## degrees at the chest; dizzier sways further and faster.
+@export var sway_roll_degrees := 10.0
+@export var sway_pitch_degrees := 5.0
+## Dizzy: free arms go out for balance (degrees per level, at most
+## balance_max_degrees), and the head lolls (degrees at level 1).
+@export var balance_degrees := 25.0
+@export var balance_max_degrees := 70.0
+@export var head_loll_degrees := 14.0
 
 var state := State.IDLE
 var upper_body := UpperBody.FREE
@@ -157,6 +162,13 @@ func update_locomotion(horizontal_speed: float, on_floor: bool, delta: float) ->
 	}
 	var arm := sin(_phase) * _swing * 0.8
 	var arms := {"L": _free_arm("L", -arm), "R": _free_arm("R", arm)}
+	if _sway > 0.3:
+		# Arms out for balance, waving a little out of step.
+		var out := minf(deg_to_rad(balance_degrees) * (_sway - 0.3), deg_to_rad(balance_max_degrees))
+		for side in SIDES:
+			var side_sign := 1.0 if side == "R" else -1.0
+			var wave := 0.25 * sin(_sway_time * (2.3 if side == "R" else 1.9))
+			arms[side] = [Quaternion(Vector3.BACK, side_sign * out * (1.0 + wave)) * (arms[side][0] as Quaternion), arms[side][1]]
 	if state == State.AIR:
 		# Jump pose: one knee up, the other leg trailing, arms out to the side.
 		legs = {"L": [Quaternion(Vector3.RIGHT, deg_to_rad(30.0)), deg_to_rad(55.0)],
@@ -176,16 +188,17 @@ func update_locomotion(horizontal_speed: float, on_floor: bool, delta: float) ->
 		_legs[side] = [(_legs[side][0] as Quaternion).slerp(legs[side][0], leg_blend),
 			lerpf(_legs[side][1], legs[side][1], leg_blend)]
 	_sway = lerpf(_sway, _sway_target, clampf(delta, 0.0, 1.0))
-	_sway_time += delta
+	_sway_time += delta * (1.0 + 0.25 * maxf(_sway - 1.0, 0.0))
 	# The body dips as the legs spread, so the planted foot stays on the ground.
 	position.y = -_leg_length * (1.0 - cos(leg)) if state != State.AIR else 0.0
 	_apply_pose(leg)
 
 
-## How dizzy the player is, 0..1 (Intoxication): the upper body sways from
-## the hips, feet planted. Shown from the next update.
+## How dizzy the player is (Intoxication: 0 still, 1 a lot, more is absurd):
+## the upper body sways from the hips, feet planted. Shown from the next
+## update. Held below the point where the body would fold in half.
 func set_sway(amount: float) -> void:
-	_sway_target = clampf(amount, 0.0, 1.0)
+	_sway_target = clampf(amount, 0.0, 6.0)
 
 
 ## Sets the upper-body pose (holding / using an item); FREE to let arms swing.
@@ -255,7 +268,13 @@ func _apply_pose(leg: float) -> void:
 	_turn("spine", Quaternion.IDENTITY.slerp(sway, 0.65) * Quaternion(Vector3.RIGHT, -_lean * 0.5))
 	_turn("chest", sway * Quaternion(Vector3.RIGHT, -_lean) * Quaternion(up, leg * 0.25))
 	_turn("neck", Quaternion.IDENTITY.slerp(sway, 0.8) * Quaternion(Vector3.RIGHT, look_pitch * 0.3 - _lean * 0.5))
-	_turn("head", Quaternion.IDENTITY.slerp(sway, 0.5) * Quaternion(Vector3.RIGHT, look_pitch * 0.7))
+	var loll := Quaternion.IDENTITY
+	if _sway > 0.001:
+		var wave := Player.sway_at(_sway_time * 1.3 + 7.0)
+		var amount := deg_to_rad(head_loll_degrees) * minf(_sway, 4.0)
+		# Rolling side to side and drooping forward.
+		loll = Quaternion(Vector3.FORWARD, wave.z * amount) * Quaternion(Vector3.RIGHT, -absf(wave.y) * amount * 0.7)
+	_turn("head", loll * Quaternion.IDENTITY.slerp(sway, 0.5) * Quaternion(Vector3.RIGHT, look_pitch * 0.7))
 	for side in SIDES:
 		var upper: Quaternion = _arms[side][0]
 		_hang("upperarm." + side, upper)

@@ -48,12 +48,16 @@ extends CharacterBody3D
 @export var view_bob_amount := 0.03
 ## Camera bob cycles per metre walked (two steps per stride).
 @export var view_bob_per_meter := 1.1
-## How far the view sways when as dizzy as it gets (Intoxication): roll,
-## pitch and yaw in degrees, sideways in metres.
-@export var sway_roll_degrees := 4.5
-@export var sway_pitch_degrees := 1.6
-@export var sway_yaw_degrees := 2.2
-@export var sway_sideways := 0.05
+## How far the view sways at dizziness 1 (Intoxication): roll, pitch and yaw
+## in degrees, sideways in metres. It has no ceiling: twice as dizzy sways
+## twice as far, and faster.
+@export var sway_roll_degrees := 9.0
+@export var sway_pitch_degrees := 3.5
+@export var sway_yaw_degrees := 5.0
+@export var sway_sideways := 0.12
+## Past dizziness 1 the field of view breathes in and out this many degrees
+## per extra level.
+@export var sway_fov_degrees := 6.0
 
 ## The character model's T-shirt material, tinted per player.
 const SHIRT_MATERIAL := "M_CharacterShirt"
@@ -97,6 +101,11 @@ var _yaw := 0.0
 var _pitch := 0.0
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 var _bob_phase := 0.0
+## Local player: runs faster the dizzier they are (see _update_camera).
+var _sway_clock := 0.0
+var _base_fov := 75.0
+## Local player: bends the walk while dizzy (null elsewhere).
+var _drunk_walk: DrunkWalk
 var _remote_speed := 0.0
 var _last_remote_position := Vector3.ZERO
 ## Grounded after the last movement step. Part of the simulated state (unlike
@@ -153,6 +162,8 @@ func _ready() -> void:
 	_is_local = is_multiplayer_authority()
 	if _is_local:
 		_camera.top_level = true
+		_base_fov = _camera.fov
+		_drunk_walk = DrunkWalk.new()
 		_camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 		_camera.make_current()
 		# First person: don't render our own body from inside it.
@@ -451,6 +462,7 @@ func _process(delta: float) -> void:
 		if look != Vector2.ZERO:
 			set_look(_yaw + look.x, _pitch + look.y)
 		_correction_offset *= exp(-CORRECTION_DECAY * delta)
+		_sway_clock += delta * (1.0 + 0.25 * maxf(_intoxication.dizziness() - 1.0, 0.0))
 		_update_camera()
 		_set_screen_effects(_intoxication.dizziness(), _intoxication.head_rush())
 	else:
@@ -461,7 +473,14 @@ func _physics_process(delta: float) -> void:
 	if _is_local:
 		if not _server_state.is_empty():
 			_reconcile()
-		var input := MoveInput.create(_next_seq, _input.get_move(), _input.is_jump_pressed(),
+		var move := _input.get_move()
+		if _drunk_walk != null and _intoxication != null:
+			# Dizzy: the walk and the heading wander (see DrunkWalk).
+			var steered := _drunk_walk.steer(move, _intoxication.dizziness(), delta)
+			move = steered.move
+			if steered.turn != 0.0:
+				set_look(_yaw + steered.turn, _pitch)
+		var input := MoveInput.create(_next_seq, move, _input.is_jump_pressed(),
 				_input.is_sprinting(), _yaw, _pitch)
 		_next_seq += 1
 		_step(input)
@@ -576,9 +595,12 @@ func _update_camera() -> void:
 	# Dizzy: the view sways (only the view; where you walk and look is untouched).
 	var sway := Vector4.ZERO
 	var dizzy := _intoxication.dizziness() if _intoxication != null else 0.0
+	var fov := _base_fov
 	if dizzy > 0.0:
-		sway = sway_at(Time.get_ticks_msec() / 1000.0) * dizzy
+		sway = sway_at(_sway_clock) * dizzy
 		eye += Basis(Vector3.UP, _yaw) * Vector3(sway.w * sway_sideways, 0.0, 0.0)
+		fov += sin(_sway_clock * 0.9) * sway_fov_degrees * maxf(dizzy - 1.0, 0.0)
+	_camera.fov = clampf(fov, 30.0, 140.0)
 	_camera.global_transform = Transform3D(Basis.from_euler(Vector3(
 			_pitch + sway.y * deg_to_rad(sway_pitch_degrees),
 			_yaw + sway.z * deg_to_rad(sway_yaw_degrees),

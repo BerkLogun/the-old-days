@@ -1,6 +1,6 @@
 ## Visual check of how drink and smoke feel (Intoxication): hosts a game and
-## saves screenshots of the same view sober, drunk (twice, as it sways) and in
-## a head rush. Needs a window (not --headless); keep it on top:
+## saves screenshots of the same view sober, drunk, wasted (twice each, as it
+## sways), in a head rush and chain-smoked. Needs a window (not --headless); keep it on top:
 ##   godot --always-on-top --path . res://tests/drunk_shots.tscn -- --out=/some/folder
 extends Node
 
@@ -30,12 +30,17 @@ func _ready() -> void:
 	player.set_look(YAW, 0.06)
 	var tox := player.get_intoxication()
 	await _shot("sober", 0.6)
-	tox.alcohol = tox.max_alcohol * 0.6
+	tox.alcohol = tox.alcohol_full
 	await _shot("drunk_a", 1.0)
 	await _shot("drunk_b", 1.7)
+	tox.alcohol = tox.alcohol_full + tox.alcohol_per_level * 4.0
+	await _shot("wasted_a", 1.5)
+	await _shot("wasted_b", 2.3)
 	tox.sober_up()
-	tox.nicotine = tox.max_nicotine
+	tox.nicotine = tox.nicotine_full
 	await _shot("head_rush", 0.3)
+	tox.nicotine = tox.nicotine_full + tox.nicotine_per_level * 3.0
+	await _shot("chimney", 0.4)
 	print("[Drunk] saved to ", ProjectSettings.globalize_path(_out))
 	main.quit()
 
