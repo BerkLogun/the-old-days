@@ -10,6 +10,7 @@ extends Node
 signal changed
 
 const PATH := "user://settings.cfg"
+const DEFAULT_PORT := 7777
 const MIN_MOUSE_SENSITIVITY := 0.2
 const MAX_MOUSE_SENSITIVITY := 3.0
 
@@ -109,6 +110,12 @@ var voice_activation_sensitivity := 0.6:
 			voice_activation_sensitivity = value
 			changed.emit()
 
+## Main menu: the name last played with, and the address and port last typed
+## by hand (the server list itself is not a setting, see ServerList).
+var last_player_name := ""
+var last_address := ""
+var last_port := DEFAULT_PORT
+
 ## Where load()/save() read and write. Tests point this somewhere else so they
 ## never touch the player's own file.
 var path := PATH
@@ -125,6 +132,7 @@ func load_from_disk() -> void:
 		mouse_sensitivity = file.get_value("input", "mouse_sensitivity", 1.0)
 		master_volume = file.get_value("audio", "master_volume", 1.0)
 		_load_voice(file)
+		_load_menu(file)
 	_apply_volume()
 	_apply_voice_volume()
 	_apply_push_to_talk_key()
@@ -141,6 +149,9 @@ func save() -> Error:
 	file.set_value("voice", "volume", voice_volume)
 	file.set_value("voice", "mic_gain", mic_gain)
 	file.set_value("voice", "activation_sensitivity", voice_activation_sensitivity)
+	file.set_value("menu", "player_name", last_player_name)
+	file.set_value("menu", "address", last_address)
+	file.set_value("menu", "port", last_port)
 	var error := file.save(path)
 	if error != OK:
 		push_warning("Could not save settings to %s (%s)." % [path, error_string(error)])
@@ -158,6 +169,9 @@ func reset() -> void:
 	voice_volume = 1.0
 	mic_gain = 1.0
 	voice_activation_sensitivity = 0.6
+	last_player_name = ""
+	last_address = ""
+	last_port = DEFAULT_PORT
 
 
 ## True if [param keycode] (a physical keycode) may be the push-to-talk key:
@@ -206,6 +220,19 @@ func _load_voice(file: ConfigFile) -> void:
 		var number: Variant = file.get_value("voice", entry[0], get(entry[1]))
 		if number is float or number is int:
 			set(entry[1], float(number))
+
+
+## Reads the [menu] section; a value of the wrong kind keeps the default.
+func _load_menu(file: ConfigFile) -> void:
+	var player_name: Variant = file.get_value("menu", "player_name", "")
+	if player_name is String:
+		last_player_name = NetworkSession.sanitize_player_name(player_name)
+	var address: Variant = file.get_value("menu", "address", "")
+	if address is String and not (address as String).strip_edges().contains(" "):
+		last_address = (address as String).strip_edges()
+	var port: Variant = file.get_value("menu", "port", DEFAULT_PORT)
+	if port is int and port >= ServerList.MIN_PORT and port <= ServerList.MAX_PORT:
+		last_port = port
 
 
 func _apply_voice_volume() -> void:

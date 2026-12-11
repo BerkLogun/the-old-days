@@ -63,6 +63,13 @@ for path in / /stable /stable/ /stable/packages/ /stable/nope.json /stable/packa
 		/stable/.manifest.json.new /stable/packages/.TheOldDays-9.9.9-windows-x86_64.zip.tmp /nginx.conf; do
 	check "$path is 404" test "$(status "$URL$path")" = 404
 done
+check "/servers.json is 404 while there is none" test "$(status "$URL/servers.json")" = 404
+echo '{"version": 1, "servers": []}' >"$DATA/servers.json"
+want cat "$DATA/servers.json"
+check "server list is served intact" same "$URL/servers.json"
+check "server list is no-cache" test "$(header cache-control "$URL/servers.json")" = "no-cache"
+check "server list is JSON" test "$(header content-type "$URL/servers.json")" = "application/json"
+check "/stable/servers.json is 404" test "$(status "$URL/stable/servers.json")" = 404
 check "POST is 405" test "$(status -X POST "$URL/stable/manifest.json")" = 405
 check "no nginx version in the Server header" test "$(header server "$URL/healthz")" = nginx
 rm -f "$DATA/../update-server-test.got" "$DATA/../update-server-test.want"

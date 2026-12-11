@@ -10,6 +10,7 @@ extends Node
 ## Run in this order; modules that host a session free the port at the end.
 const MODULES: Array[String] = [
 	"res://tests/local/test_menu.gd",
+	"res://tests/local/test_server_list.gd",
 	"res://tests/local/test_server.gd",
 	"res://tests/local/test_handshake.gd",
 	"res://tests/local/test_player_sync.gd",
@@ -32,6 +33,8 @@ const MODULES: Array[String] = [
 ## would hang a headless run; give up after this long.
 const TIMEOUT_SEC := 180.0
 const TEST_SETTINGS := "user://test_settings.cfg"
+## The menu's server list cache in tests; and they fetch no list at all.
+const TEST_SERVERS_CACHE := "user://test_servers_cache.json"
 ## Where saves and identities go when a test turns persistence on without
 ## saying where (Main already saves nothing when a test scene embeds it).
 const TEST_DATA_DIR := "user://test_data"
@@ -54,6 +57,8 @@ func _ready() -> void:
 	# Never read or overwrite the player's own settings file.
 	Settings.path = TEST_SETTINGS
 	Settings.reset()
+	MainMenu.list_url = ""
+	MainMenu.cache_path = TEST_SERVERS_CACHE
 	# Nor the player's own save and identity.
 	PersistenceService.default_data_dir = TEST_DATA_DIR
 	PersistenceService.default_identity_path = TEST_DATA_DIR.path_join("identity.cfg")
@@ -90,6 +95,7 @@ func _ready() -> void:
 		print("No module named \"%s\"." % only)
 		failures += 1
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SETTINGS))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SERVERS_CACHE))
 	_remove_tree(ProjectSettings.globalize_path(TEST_DATA_DIR))
 	if _fingerprint(PLAYER_FILES) != player_files:
 		print("  [FAIL] a test changed the player's own save or identity (%s)" % ", ".join(PLAYER_FILES))

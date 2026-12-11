@@ -14,7 +14,9 @@ Send friends the Windows zip from `tools/export_release.sh`; `docs/PLAYING.md` (
 in the zip as "How to play.txt") explains starting the game, controls, LAN play,
 port forwarding, CGNAT and the Tailscale / ZeroTier route.
 
-- Main menu with name / host IP / port, Host, Join, Quit (input validated).
+- Main menu with name / host IP / port, Host, Join, Quit (input validated), and a
+  list of servers to join with one click (fetched from the update server, see
+  docs/UPDATE_SERVER.md); name and last address are remembered.
 - ENet multiplayer, up to 4 players (host + 3). The host owns the roster: it validates
   join requests (network protocol, free slot), assigns players by their network peer id,
   spawns and despawns them for everyone (including players who join later).
