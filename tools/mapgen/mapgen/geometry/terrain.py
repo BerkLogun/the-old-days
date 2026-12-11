@@ -20,6 +20,26 @@ are the same family, the max vertical difference between the two piecewise-linea
 surfaces is attained at render vertices; it is measured exactly and the collision
 step is halved until it is <= COLLISION_MAX_DEVIATION_M.
 
+Ground filter (`ground_filter`, run by the process stage on the native DEM raster
+before anything samples it): Copernicus GLO-30 is a DSM - each ~24 x 31 m cell
+holds the top of whatever covers it (roofs, tree crowns) mixed with the street
+between them. In Buca that leaves bumps of 1-7 m wherever a block of flats or a
+grove stands (mapped or not), so roads draped on it ride over humps and the dirt
+between them rises as ramps. The filter is a morphological ground model:
+	1. grey OPENING with a disc of GROUND_OPENING_RADIUS_M (erosion then dilation):
+	   removes every bump narrower than the disc (buildings, blocks, groves) and keeps
+	   planes, valleys and slopes exactly (a plane opened by a disc is the plane);
+	   it never raises a cell.
+	2. Gaussian smoothing with sigma GROUND_SMOOTH_SIGMA_M: removes the opening's
+	   flat plateaus/kinks and the DSM's per-cell noise, so the 4 m cubic spline
+	   below has no visible 30 m facets.
+Deterministic (scipy.ndimage, fixed parameters), on the raster in metres
+(`dx_m`, `dy_m`), so it works for any row order. Not a true DTM (no lidar): a
+hilltop narrower than the disc is flattened by at most its own convexity (a few
+cm at Buca's curvature). FABDEM (Copernicus with buildings and forests removed by
+machine learning) would be a better source but is CC BY-NC-SA 4.0
+(non-commercial) - not used.
+
 Simplification (`terrain.simplify_tolerance_m` > 0): the render step is coarsened
 globally (power-of-two multiples) as long as the coarse surface stays within the
 tolerance of the full-resolution interpolated surface. A uniform coarsening keeps
@@ -44,6 +64,12 @@ COLLISION_MAX_DEVIATION_M = 0.05
 MAX_SIMPLIFY_FACTOR = 8
 # DEM samples added around the border (linear extrapolation) before the cubic spline.
 DEM_PAD = 6
+# Ground filter (see the module doc): bumps narrower than 2 x radius go; sigma smooths.
+# 45 m: a Buca block of flats with its yards is 40-80 m across; measured on buca_ataturk
+# (docs/mapgen/REPORT.md "Terrain"): 30 m leaves 81 building sites > 1.5 m above the
+# roads within 40 m, 45 m leaves 18, 60-75 m only lower the roads further.
+GROUND_OPENING_RADIUS_M = 45.0
+GROUND_SMOOTH_SIGMA_M = 25.0
 
 
 @dataclass
@@ -161,6 +187,55 @@ def vertical_wall(p: np.ndarray, q: np.ndarray, top_p: np.ndarray, top_q: np.nda
 	base = (np.arange(n) * 4)[:, None]
 	f = np.concatenate([base + np.array([0, 1, 2]), base + np.array([0, 2, 3])], axis=1).reshape(-1, 3)
 	return v.reshape(-1, 3), f.astype(np.int64), uv.reshape(-1, 2)
+
+
+def _disc_footprint(radius_m: float, dx_m: float, dy_m: float) -> np.ndarray:
+	"""Boolean footprint of a disc of radius_m on a raster of dx_m x dy_m cells."""
+	kx = int(math.floor(radius_m / dx_m + 1e-9))
+	ky = int(math.floor(radius_m / dy_m + 1e-9))
+	yy, xx = np.mgrid[-ky:ky + 1, -kx:kx + 1]
+	return ((xx * dx_m) ** 2 + (yy * dy_m) ** 2) <= radius_m * radius_m + 1e-6
+
+
+def ground_filter(heights, dx_m: float, dy_m: float, *, radius_m: float = GROUND_OPENING_RADIUS_M,
+		sigma_m: float = GROUND_SMOOTH_SIGMA_M) -> tuple[np.ndarray, dict]:
+	"""DSM -> ground model (module doc "Ground filter"). `heights` is a raster of
+	cells dx_m x dy_m metres (positive; row order does not matter); no nodata (fill
+	it first). Returns (ground float64 same shape, info for terrain.json)."""
+	dsm = np.asarray(heights, dtype=np.float64)
+	dx_m, dy_m = abs(float(dx_m)), abs(float(dy_m))
+	info = {
+		"method": "grey opening with a disc + Gaussian smoothing (scipy.ndimage), on the native raster",
+		"why": "Copernicus GLO-30 is a DSM: roofs and tree crowns raise its cells; the opening removes bumps "
+			"narrower than the disc, the smoothing removes the opening's kinks and the DSM's per-cell noise",
+		"opening_radius_m": radius_m,
+		"smooth_sigma_m": sigma_m,
+		"cell_m": [round(dx_m, 3), round(dy_m, 3)],
+	}
+	if dsm.size == 0 or min(dsm.shape) < 2:
+		info["applied"] = False
+		return dsm.copy(), info
+	# Pad by point reflection (linear extrapolation) so a slope stays a slope up to the
+	# raster's edge (constant padding would bend the edge cells).
+	reach = radius_m + 3.0 * sigma_m
+	py = min(int(math.ceil(reach / dy_m)) + 1, dsm.shape[0] - 1)
+	px = min(int(math.ceil(reach / dx_m)) + 1, dsm.shape[1] - 1)
+	ground = np.pad(dsm, ((py, py), (px, px)), mode="reflect", reflect_type="odd")
+	if radius_m > 0:
+		ground = ndimage.grey_opening(ground, footprint=_disc_footprint(radius_m, dx_m, dy_m), mode="nearest")
+	if sigma_m > 0:
+		ground = ndimage.gaussian_filter(ground, (sigma_m / dy_m, sigma_m / dx_m), mode="nearest", truncate=3.0)
+	ground = ground[py:py + dsm.shape[0], px:px + dsm.shape[1]]
+	diff = ground - dsm
+	info.update({
+		"applied": True,
+		"lowered_mean_m": round(float(-diff.mean()), 3),
+		"lowered_max_m": round(float(-diff.min()), 3),
+		"raised_max_m": round(float(max(0.0, diff.max())), 3),
+		"cells_lowered_over_1m": int((diff < -1.0).sum()),
+		"cells": int(diff.size),
+	})
+	return ground, info
 
 
 def _interpolate_dem(dem: dict, xs: np.ndarray, ys: np.ndarray) -> np.ndarray:

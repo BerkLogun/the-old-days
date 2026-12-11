@@ -302,6 +302,30 @@ def test_failure_keeps_previous_output(exported, monkeypatch):
 	assert not [p for p in out.parent.iterdir() if p.name.startswith("." + MAP_ID + ".tmp-")]
 
 
+def test_attribution_and_fill_provenance(exported):
+	"""The processed attribution list goes to map.json and features.json; building-fill provenance stays traceable."""
+	processed = common.map_work_dir(MAP_ID) / "processed" / "features.json"
+	data = common.read_json(processed)
+	credits = ["\u00a9 OpenStreetMap contributors", "DEM credit",
+		"Building footprints \u00a9 Microsoft (Global ML Building Footprints), ODbL"]
+	data["attribution"] = credits
+	data["features"].append({"id": "msft/0123456789ab", "kind": "building", "geometry": None, "props": {},
+		"provenance": {"source": "microsoft_ml_footprints", "release": "2025-01", "confidence": 0.91, "quadkey": "120"},
+		"estimated": ["height"]})
+	common.write_json(processed, data)
+	try:
+		out = export.run(synthetic_cfg(MAP_ID), godot_import=False)
+		expected = [export.OSM_ATTRIBUTION] + credits[1:]   # the OSM credit names the licence
+		assert common.read_json(out / "map.json")["attribution"] == expected
+		fdoc = common.read_json(out / "features.json")
+		assert fdoc["attribution"] == expected
+		fill = next(f for f in fdoc["features"] if f["id"] == "msft/0123456789ab")
+		assert fill["provenance"] == {"source": "microsoft_ml_footprints", "release": "2025-01", "confidence": 0.91}
+	finally:
+		make_synthetic(MAP_ID)
+		export.run(synthetic_cfg(MAP_ID), godot_import=False)
+
+
 @pytest.mark.skipif(os.environ.get("MAPGEN_GODOT_TESTS") != "1", reason="set MAPGEN_GODOT_TESTS=1 (runs Godot)")
 def test_godot_coordinates(exported):
 	godot = export.godot_binary()

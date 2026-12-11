@@ -141,7 +141,7 @@ def test_manifest_and_npz_follow_the_contract(generated):
 		ratio = man["cell_sizes"]["BuildingsLod"] / man["cell_sizes"]["Buildings"]
 		for a, b in kinds.get("Buildings", ()):
 			assert (int(a // ratio), int(b // ratio)) in kinds["BuildingsLod"]
-	assert man["cell_sizes"] == {"Buildings": 64, "BuildingsLod": 64, "Trees": 64}
+	assert man["cell_sizes"] == {"Buildings": 64, "BuildingsLod": 64, "Trees": 64, "TreesLod": 64}
 	assert man["render"]["draw_distance_m"] > man["render"]["lod_distance_m"]
 	assert man["stats"]["lod"]["buildings"] == man["stats"]["buildings"]["count"]
 	assert any("tunnel" in w for w in man["warnings"])

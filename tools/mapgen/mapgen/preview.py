@@ -175,9 +175,13 @@ def _draw_frame(img: Image.Image, view: View, d, title: str, legend: list[tuple[
 			x, y = view.px(i * S, (j + 1) * S)
 			x, y = max(float(x), left) + 3, max(float(y), top) + 2
 			draw.text((x, y), f"{i},{j}", fill=(70, 70, 150), font=small)
-	# area outline
+	# area outline: the built extent (magenta) and, inside it, the configured area (core, dark)
 	for poly in _polygons(d.area):
 		draw.line(view.pts(poly.exterior.coords), fill=(200, 0, 160), width=2)
+	core = getattr(d, "core_area", None)
+	if core is not None and d.area is not None and not core.equals(d.area):
+		for poly in _polygons(core):
+			draw.line(view.pts(poly.exterior.coords), fill=(40, 0, 60), width=1)
 	# origin
 	ox, oy = (float(v) for v in view.px(0.0, 0.0))
 	draw.line([(ox - 8, oy), (ox + 8, oy)], fill=(0, 0, 0), width=2)
@@ -229,7 +233,10 @@ def _draw_frame(img: Image.Image, view: View, d, title: str, legend: list[tuple[
 	for line in extra_lines:
 		draw.text((lx + 12, y), line, fill=(60, 60, 60), font=small)
 		y += 14
+	extra = sorted({str((f.get("provenance") or {}).get("source")) for f in d.features} - {"openstreetmap", "None"})
 	draw.text((lx + 12, view.h - 22), ATTRIBUTION, fill=(0, 0, 0), font=small)
+	if "microsoft_ml_footprints" in extra:
+		draw.text((lx + 12, view.h - 36), "Building fill © Microsoft (ODbL)", fill=(0, 0, 0), font=small)
 
 
 # --------------------------------------------------------------------------- source preview
@@ -318,7 +325,7 @@ def render_source(d, view: View | None = None) -> Image.Image:
 		for at in areas:
 			legend.append((at, AREA_COLOURS.get(at, AREA_COLOURS["other"]), "box"))
 	legend += [("Other", None, "header"), (f"tree, OSM ({ntrees})", TREE_COLOUR, "dot"),
-		("map area", (200, 0, 160), "line"), ("chunk grid", (90, 90, 160), "line")]
+		("built extent", (200, 0, 160), "line"), ("configured area", (40, 0, 60), "line"), ("chunk grid", (90, 90, 160), "line")]
 	_draw_frame(img, view, d, "Source (processed OSM)", legend,
 		extra_lines=("sidewalks are generated, not shown",))
 	return img
@@ -429,7 +436,7 @@ def render_generated(d, view: View | None = None) -> Image.Image:
 		("lit from north-west", (200, 200, 200), "box"),
 		("terrain: brighter = higher", (200, 180, 130), "box"),
 		("roofs: brighter = taller", (230, 150, 120), "box"),
-		("Other", None, "header"), ("map area", (200, 0, 160), "line"), ("chunk grid", (90, 90, 160), "line")]
+		("Other", None, "header"), ("built extent", (200, 0, 160), "line"), ("configured area", (40, 0, 60), "line"), ("chunk grid", (90, 90, 160), "line")]
 	_draw_frame(img, view, d, "Generated meshes", legend, extra_lines=(f"{ntri} visible triangles",
 		f"{len(d.chunks)} chunks"))
 	return img

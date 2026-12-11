@@ -9,6 +9,9 @@ seed: 1
 area:
   polygon_file: buca_ataturk_area.geojson
   margin_m: 40
+  content_margin_m: 40         # build 40 m past the mahalle boundary (far side of the boundary streets)
 crs: EPSG:32635
 origin: auto
 chunk_size_m: 128
+buildings:
+  fill_sources: [microsoft]    # Microsoft ML footprints where OSM has no building

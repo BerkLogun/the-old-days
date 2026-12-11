@@ -23,7 +23,7 @@ import numpy as np
 # cells inside each chunk, one object "<Kind>_<a>_<b>" per cell (DESIGN.md "Rendering").
 # BuildingsLod: the far stand-in of Buildings (geometry/lod.py), drawn instead of them
 # beyond the LOD distance; it has no collision twin.
-RENDER_OBJECTS = ("Terrain", "Roads", "Sidewalks", "Paths", "Green", "Buildings", "BuildingsLod", "Trees", "Urban")
+RENDER_OBJECTS = ("Terrain", "Roads", "Sidewalks", "Paths", "Green", "Buildings", "BuildingsLod", "Trees", "TreesLod", "Urban")
 COLLISION_OBJECTS = ("TerrainCollision", "SidewalkCollision", "BuildingCollision", "TreeCollision", "UrbanCollision")
 COLLISION_HINT = "-colonly"
 LAYERS = ("terrain", "roads", "buildings", "green", "urban", "collision")

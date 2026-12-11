@@ -55,17 +55,18 @@ FAR_INSET_PX = 0.5                            # keep nearest samples off the nex
 
 # Cell size per render object kind (metres). Must divide the chunk size; a far cell
 # must hold whole near cells (BuildingsLod size = k * Buildings size).
-CELL_SIZES = {"Buildings": 64.0, "BuildingsLod": 64.0, "Trees": 64.0}
+CELL_SIZES = {"Buildings": 64.0, "BuildingsLod": 64.0, "Trees": 64.0, "TreesLod": 64.0}
 
 # Runtime rendering settings (game/world/generated_map.gd; metres). The afternoon fog
 # (game/world/afternoon_environment.tres, exponential, density 0.014) leaves under 3 %
 # of a surface's own colour beyond ~250 m: under one step of the 32-level retro colour.
 RENDER = {
-	"no_shadow": ["Terrain", "Roads", "Sidewalks", "Paths", "Green", "BuildingsLod"],
+	"no_shadow": ["Terrain", "Roads", "Sidewalks", "Paths", "Green", "BuildingsLod", "TreesLod"],
 	"draw_distance_m": 260.0,     # far LOD cells (by cell centre) and tree cells stop here
 	"lod_distance_m": 110.0,      # detailed buildings inside, far LODs outside (far cell centre)
 	"lod_margin_m": 8.0,          # hysteresis of every range
-	"tree_distance_m": 220.0,
+	"tree_distance_m": 220.0,     # far tree stand-ins (TreesLod cells, by cell centre) stop here
+	"tree_lod_distance_m": 90.0,  # detailed trees inside, TreesLod outside (cell centre; >= 45 m from the eye)
 	"camera_far_m": 300.0,        # nothing beyond draw_distance + a cell's half diagonal
 }
 

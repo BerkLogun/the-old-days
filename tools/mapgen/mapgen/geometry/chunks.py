@@ -229,8 +229,12 @@ def merge_bucket(b: _Bucket, collision: bool, origin_xy: tuple[float, float]):
 	f = inv[f]
 	ok = (f[:, 0] != f[:, 1]) & (f[:, 1] != f[:, 2]) & (f[:, 0] != f[:, 2])
 	# Drop sub-mm slivers left by clipping/welding (trimesh colliders can snag on them).
+	# Measured on the float32 chunk-local positions actually written (what Blender and
+	# validate read): float64 world values can sit just above the limit and drop below
+	# it once rounded to float32.
 	wq = ukeys[:, :3].astype(np.float64) * WELD_M
-	t = wq[f]
+	stored = (wq - np.array([origin_xy[0], origin_xy[1], 0.0])).astype(np.float32).astype(np.float64)
+	t = stored[f]
 	area = 0.5 * np.linalg.norm(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), axis=1)
 	ok &= area >= MIN_FACE_AREA_M2
 	f = f[ok]

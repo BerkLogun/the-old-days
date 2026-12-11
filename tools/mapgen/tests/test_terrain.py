@@ -54,7 +54,7 @@ def test_grid_is_anchored_on_the_origin_and_covers_the_area():
 	ctx = _ctx()
 	grid, _ = terrain.build(ctx, dem_arrays())
 	s = grid.step
-	assert s == 4.0
+	assert s == ctx.config.terrain.mesh_resolution_m
 	assert grid.x0 % s == 0 and grid.y0 % s == 0
 	assert 128 % s == 0  # chunk borders fall on grid lines
 	ax0, ay0, ax1, ay1 = ctx.area.bounds
@@ -86,7 +86,7 @@ def test_terrain_follows_the_dem_shape():
 
 
 def test_collision_is_coarser_but_close_to_the_drawn_surface():
-	ctx = _ctx()
+	ctx = _ctx(terrain__mesh_resolution_m=4.0)
 	grid, parts = terrain.build(ctx, dem_arrays())
 	coll = parts[1]
 	assert coll.object_name == "TerrainCollision" and coll.uvs is None
@@ -106,7 +106,7 @@ def test_collision_refines_when_too_far_from_the_drawn_surface():
 	d = dem_arrays()
 	gx, gy = np.meshgrid(d["x0"] + np.arange(13) * 30.0, d["y0"] + np.arange(13) * 30.0)
 	bumpy = dict(d, heights=(8.0 * np.sin(gx / 25.0) * np.cos(gy / 21.0)))
-	ctx = _ctx(terrain__collision_resolution_m=16.0)
+	ctx = _ctx(terrain__mesh_resolution_m=4.0, terrain__collision_resolution_m=16.0)
 	terrain.build(ctx, bumpy)
 	st = ctx.stats["terrain"]["collision"]
 	assert st["max_deviation_from_drawn_m"] <= terrain.COLLISION_MAX_DEVIATION_M or st["step_m"] == 4.0
@@ -116,10 +116,10 @@ def test_collision_refines_when_too_far_from_the_drawn_surface():
 def test_simplification_respects_the_tolerance():
 	d = dem_arrays()
 	flat = dict(d, heights=np.full_like(d["heights"], 2.0))
-	ctx = _ctx(terrain__simplify_tolerance_m=0.05)
+	ctx = _ctx(terrain__mesh_resolution_m=4.0, terrain__simplify_tolerance_m=0.05)
 	grid, _ = terrain.build(ctx, flat)
 	assert grid.step > 4.0
-	ctx2 = _ctx(terrain__simplify_tolerance_m=0.05)
+	ctx2 = _ctx(terrain__mesh_resolution_m=4.0, terrain__simplify_tolerance_m=0.05)
 	grid2, _ = terrain.build(ctx2, d)
 	assert ctx2.stats["terrain"]["simplify"]["max_deviation_from_full_m"] <= 0.05
 	assert ctx2.stats["terrain"]["collision"]["step_m"] >= grid2.step
@@ -148,3 +148,92 @@ def test_skirt_faces_outward_and_goes_down():
 def test_make_context_grid_sampler():
 	ctx = make_context("grid")
 	assert isinstance(ctx.terrain, terrain.TerrainGrid)
+
+
+# --- ground filter (DSM -> ground model) ----------------------------------------------
+
+DX, DY = 24.27, 30.83   # the Copernicus GLO-30 cell at Izmir
+
+
+def _raster(fn, rows=40, cols=50):
+	yy, xx = np.mgrid[0:rows, 0:cols]
+	return fn(xx * DX, yy * DY), xx * DX, yy * DY
+
+
+def _interior(a, cells=8):
+	return a[cells:-cells, cells:-cells]
+
+
+def test_ground_filter_keeps_slopes_and_broad_valleys():
+	plane, x, y = _raster(lambda x, y: 0.06 * x - 0.03 * y + 5.0)
+	g, info = terrain.ground_filter(plane, DX, DY)
+	assert info["applied"] and info["opening_radius_m"] == terrain.GROUND_OPENING_RADIUS_M
+	np.testing.assert_allclose(g, plane, atol=1e-6)  # up to the raster's edge
+	# a valley 600 m across (wider than the disc) keeps its depth within a few cm
+	cx = x.max() / 2
+	valley = 20.0 * ((x - cx) / 600.0) ** 2
+	g, _ = terrain.ground_filter(valley, DX, DY)
+	assert np.abs(_interior(g) - _interior(valley)).max() < 0.25
+
+
+def test_ground_filter_removes_building_and_tree_bumps():
+	base, x, y = _raster(lambda x, y: 0.05 * x)
+	dsm = base.copy()
+	# a block of flats (~50 x 60 m, +12 m) and a grove (~30 m, +8 m) as the DSM sees them
+	dsm += 12.0 * ((np.abs(x - 500) < 26) & (np.abs(y - 600) < 31))
+	dsm += 8.0 * ((np.abs(x - 800) < 13) & (np.abs(y - 450) < 16))
+	g, info = terrain.ground_filter(dsm, DX, DY)
+	assert np.abs(_interior(g) - _interior(base)).max() < 0.15
+	assert info["lowered_max_m"] > 7.5 and info["cells_lowered_over_1m"] >= 5
+	# the opening never raises a cell; the smoothing only rounds slope breaks
+	assert info["raised_max_m"] < 0.05
+
+
+def test_ground_filter_is_deterministic_and_row_order_free():
+	rng = np.random.default_rng(5)
+	dsm = rng.normal(0, 2.0, (30, 35)).cumsum(axis=1) * 0.3
+	a, ia = terrain.ground_filter(dsm, DX, DY)
+	b, ib = terrain.ground_filter(dsm.copy(), DX, DY)
+	assert np.array_equal(a, b) and ia == ib
+	flipped, _ = terrain.ground_filter(dsm[::-1], DX, DY)
+	np.testing.assert_allclose(flipped[::-1], a, atol=1e-9)
+
+
+def test_ground_filter_takes_the_facets_out_of_the_drawn_surface():
+	"""A noisy DSM (per-cell +-1.5 m) drawn through the 4 m spline shows 30 m facets and
+	steep pitches; after the filter the slope and the slope change between neighbouring
+	4 m cells are small."""
+	rng = np.random.default_rng(2)
+	dsm, x, y = _raster(lambda x, y: 0.05 * x + 0.02 * y, rows=24, cols=30)
+	dsm = dsm + rng.uniform(0.0, 3.0, dsm.shape)
+
+	def surface(h):
+		dem = {"heights": h, "x0": 0.0, "y0": 0.0, "dx": DX, "dy": DY}
+		xs, ys = np.meshgrid(np.arange(200.0, 500.0, 4.0), np.arange(200.0, 500.0, 4.0))
+		z = terrain._interpolate_dem(dem, xs.ravel(), ys.ravel()).reshape(xs.shape)
+		gy, gx = np.gradient(z, 4.0)
+		slope = np.degrees(np.arctan(np.hypot(gx, gy)))
+		bend = np.abs(np.diff(gx, axis=1)).max()
+		return slope.max(), bend
+	raw_slope, raw_bend = surface(dsm)
+	g, _ = terrain.ground_filter(dsm, DX, DY)
+	slope, bend = surface(g)
+	assert slope < 5.0 < raw_slope
+	assert bend < 0.2 * raw_bend
+
+
+def test_ground_filter_without_parameters_or_data():
+	dsm = np.arange(12.0).reshape(3, 4)
+	g, info = terrain.ground_filter(dsm, DX, DY, radius_m=0.0, sigma_m=0.0)
+	assert np.array_equal(g, dsm) and info["applied"]
+	g, info = terrain.ground_filter(np.zeros((1, 5)), DX, DY)
+	assert not info["applied"]
+
+
+def test_default_grid_collision_is_the_drawn_surface():
+	"""Default 8 m render grid = the 8 m collision grid: the player walks on the drawn triangles."""
+	ctx = _ctx()
+	grid, parts = terrain.build(ctx, dem_arrays())
+	st = ctx.stats["terrain"]["collision"]
+	assert grid.step == st["step_m"] == ctx.config.terrain.collision_resolution_m
+	assert st["max_deviation_from_drawn_m"] == 0.0

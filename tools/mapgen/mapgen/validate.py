@@ -246,6 +246,15 @@ class MapData:
 		return self.cached("area", build)
 
 	@property
+	def core_area(self):
+		"""The configured area (processed `core_area`); maps processed before the content margin: `area`."""
+		def build():
+			from shapely.geometry import shape
+			a = (self.features_doc or {}).get("core_area")
+			return shape(a) if a else self.area
+		return self.cached("core_area", build)
+
+	@property
 	def crs(self) -> str:
 		return (self.features_doc or {}).get("crs") or _cfg(self.cfg, "crs", "EPSG:32635")
 
@@ -613,13 +622,23 @@ def check_crs(d: MapData) -> Check:
 		try:
 			ll = d.cfg.area_polygon_lonlat()
 			local = _project(ll, fwd, (E, N))
-			if d.area is not None:
-				sym = local.symmetric_difference(d.area).area
-				haus = local.hausdorff_distance(d.area)
+			if d.core_area is not None:
+				sym = local.symmetric_difference(d.core_area).area
+				haus = local.hausdorff_distance(d.core_area)
 				values["area_symdiff_m2"] = _round(sym, 2)
 				values["area_hausdorff_m"] = _round(haus)
 				if haus > 1.0 or sym > 0.01 * max(local.area, 1.0):
 					problems.append(f"processed area differs from the configured area (Hausdorff {haus:.2f} m)")
+			# the built extent = the configured area grown by content_margin_m
+			cm = float((d.features_doc or {}).get("content_margin_m") or 0.0)
+			if d.area is not None and cm > 0:
+				from .process import content_area
+				expect = content_area(local, cm)
+				haus = expect.hausdorff_distance(d.area)
+				values["content_margin_m"] = cm
+				values["content_area_hausdorff_m"] = _round(haus)
+				if haus > 1.0:
+					problems.append(f"processed content area is not the area grown by {cm:g} m (Hausdorff {haus:.2f} m)")
 		except Exception as ex:  # noqa: BLE001
 			values["area_compare_error"] = str(ex)
 	# vertical origin = terrain height at the origin

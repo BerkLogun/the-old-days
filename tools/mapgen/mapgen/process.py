@@ -22,6 +22,7 @@ import numpy as np
 
 from . import common
 from .common import StageError, log
+from .sources import FILL_SOURCES
 from .sources import dem as dem_src
 from .sources import osm as osm_src
 
@@ -500,12 +501,16 @@ def run(cfg) -> dict:
 		x, y = fwd.transform(lon, lat)
 		return np.asarray(x) - oe, np.asarray(y) - on
 
-	area = shapely.transform(area_proj, lambda xy: xy - np.array([oe, on], dtype=np.float64))
-	area = finish_polygonal(area)
-	if area is None:
+	core = shapely.transform(area_proj, lambda xy: xy - np.array([oe, on], dtype=np.float64))
+	core = finish_polygonal(core)
+	if core is None:
 		raise StageError("map area is empty after projection")
-	if not area.is_valid:
-		area = shapely.make_valid(area)
+	if not core.is_valid:
+		core = shapely.make_valid(core)
+	# Content margin: everything is built for the area grown by content_margin_m, so the far
+	# side of a boundary street and its buildings exist; `core` (the configured area) stays
+	# the reference for stats and the map outline.
+	area = content_area(core, float(cfg.area.content_margin_m))
 	far = max(abs(v) for v in area.bounds)
 	if far > 327.0:
 		warnings.append(f"network_range: the area reaches {far:.0f} m from the origin (> ±327 m movement range)")
@@ -514,6 +519,11 @@ def run(cfg) -> dict:
 	band, filled = fill_nodata(band, nodata_mask)
 	if filled:
 		warnings.append(f"dem: {filled} nodata pixel(s) filled from the nearest valid pixel")
+	# Copernicus GLO-30 is a DSM: take the roof/tree bumps out before anything samples it
+	# (geometry/terrain.py ground_filter). The unfiltered DSM stays in terrain.npz as "dsm".
+	from .geometry.terrain import ground_filter
+	dsm_band = band
+	band, ground_info = ground_filter(dsm_band, *dem_meta["native_resolution_m"])
 	sample_dem = dem_sampler(band, dtransform)
 	z0_abs, _ = sample_dem([olon], [olat])
 	vertical_origin = round(float(z0_abs[0]), 1)
@@ -532,6 +542,8 @@ def run(cfg) -> dict:
 	if outside:
 		warnings.append(f"terrain: {outside} grid point(s) outside the DEM window (edge-clamped)")
 	heights = (habs.reshape(rows, cols) - vertical_origin).astype(np.float32)
+	dsm_abs, _ = dem_sampler(dsm_band, dtransform)(glon, glat)
+	dsm = (dsm_abs.reshape(rows, cols) - vertical_origin).astype(np.float32)
 	grid = TerrainGrid(heights, x0, y0, dx, dy)
 
 	# ---- OSM -> features
@@ -641,6 +653,19 @@ def run(cfg) -> dict:
 			"_geom": out,
 		}
 
+	# Footprints OSM lacks, from the configured fill sources (OSM stays primary).
+	fill_stats = {}
+	fill_meta = {}
+	for name in cfg.buildings.fill_sources:
+		import importlib
+		mod = importlib.import_module(FILL_SOURCES[name])
+		ms_feats, meta = mod.load_cached(cfg)
+		fill_meta[name] = meta
+		fill_stats[name] = fill_buildings(features, ms_feats, meta, mod, cfg, area, to_local, grid)
+		log.info("process: %s: %d of %d candidate footprint(s) added (%.0f m²); rejected %s", name,
+			fill_stats[name]["added"], fill_stats[name]["candidates"], fill_stats[name]["added_m2"],
+			fill_stats[name]["rejected"])
+
 	# building:part handling: flag outlines that have parts inside them.
 	parts = [f for f in features.values() if f["kind"] == "building" and f["props"].get("part")]
 	if parts:
@@ -658,6 +683,8 @@ def run(cfg) -> dict:
 			"%.1f m minimum)", fit_stats["fitted"], fit_stats["candidates"], fit_stats["width_before_median_m"],
 			fit_stats["width_after_median_m"], fit_stats["at_min_width"], cfg.roads.min_width_m)
 	stats["overlapping_buildings"] = _building_overlaps(ordered)
+	stats["building_fill"] = fill_stats
+	stats["content"] = content_stats(ordered, core, area, cfg)
 	for f in ordered:
 		f.pop("_geom")
 
@@ -684,14 +711,20 @@ def run(cfg) -> dict:
 		area_info = {"polygon_file": cfg.area.polygon_file, "sha256": common.file_sha256(cfg.polygon_file_path())}
 	generated_at = max(t for t in (retrieved_at, dem_meta.get("retrieved_at")) if t)
 	attribution = [osm_meta.get("attribution", osm_src.ATTRIBUTION), dem_meta.get("attribution")]
+	attribution += [m.get("attribution") for _, m in sorted(fill_meta.items()) if m.get("attribution")]
+	if fill_meta:
+		generated_at = max([generated_at] + [m["retrieved_at"] for m in fill_meta.values() if m.get("retrieved_at")])
 	doc = {
 		"map_id": cfg.map_id,
 		"crs": cfg.crs,
 		"origin": origin,
 		"vertical_origin_m": vertical_origin,
+		# `area` = the built extent (core + content margin); `core_area` = the configured area.
 		"area": to_geojson(area),
+		"core_area": to_geojson(core),
+		"content_margin_m": num(cfg.area.content_margin_m),
 		"area_wgs84_bounds": [num(v, 7) for v in area_ll.bounds],
-		"source": {"osm": osm_meta, "dem": dem_meta,
+		"source": {"osm": osm_meta, "dem": dem_meta, **fill_meta,
 			"config": {"path": cfg.path.name if cfg.path else None, "sha256": cfg.config_sha256, "area_file": area_info}},
 		"attribution": attribution,
 		"generator": {"name": common.GENERATOR_NAME, "version": common.GENERATOR_VERSION},
@@ -712,7 +745,9 @@ def run(cfg) -> dict:
 		"vertical_origin_m": vertical_origin,
 		"grid": {"x0": num(x0, 3), "y0": num(y0, 3), "dx": dx, "dy": dy, "rows": rows, "cols": cols,
 			"convention": "cell centres x = x0 + c*dx, y = y0 + r*dy; row index grows north; local metric"},
-		"resampling": "bilinear from the DEM pixel centres at native spacing (no added detail)",
+		"resampling": "bilinear from the DEM pixel centres at native spacing (no added detail), after the ground filter",
+		"ground_filter": ground_info,
+		"dsm": "the unfiltered DSM on the same grid: terrain.npz 'dsm' (local z)",
 		"nodata": {"count": filled, "method": "nearest valid pixel" if filled else "none needed"},
 		"min": num(float(heights.min())), "max": num(float(heights.max())),
 		"min_abs": num(float(heights.min()) + vertical_origin), "max_abs": num(float(heights.max()) + vertical_origin),
@@ -725,6 +760,7 @@ def run(cfg) -> dict:
 		common.write_json(tmp / "features.json", doc)
 		write_npz(tmp / "terrain.npz", {
 			"heights": heights,
+			"dsm": dsm,
 			"x0": np.float64(x0), "y0": np.float64(y0), "dx": np.float64(dx), "dy": np.float64(dy),
 			"vertical_origin_m": np.float64(vertical_origin),
 		})
@@ -967,3 +1003,202 @@ def _building_overlaps(ordered: list[dict]) -> list[dict]:
 			if area > 0.01:
 				out.append({"ids": [blds[i]["id"], blds[j]["id"]], "area_m2": round(area, 2)})
 	return out
+
+
+# ---------------------------------------------------------------- content margin
+
+
+CONTENT_QUAD_SEGS = 8
+
+
+def content_area(core, margin_m: float):
+	"""The built extent: the configured area grown by margin_m (round joins), snapped like every
+	polygon. Holes left after growing are filled: an enclave surrounded by built content on every
+	side would otherwise be a hole in the ground (buca_ataturk: 1,098 m² left of an 18,450 m² hole
+	between the mahalle and the park)."""
+	import shapely
+	from shapely.geometry import MultiPolygon, Polygon
+	if margin_m <= 0:
+		return core
+	grown = core.buffer(margin_m, quad_segs=CONTENT_QUAD_SEGS)
+	parts = [Polygon(q.exterior) for q in _parts(grown, 2)]
+	grown = parts[0] if len(parts) == 1 else shapely.union_all(MultiPolygon(parts))
+	out = finish_polygonal(grown)
+	if out is None:
+		raise StageError("content area is empty")
+	return out if out.is_valid else shapely.make_valid(out)
+
+
+def content_stats(features: list[dict], core, area, cfg) -> dict:
+	"""What lies in the configured area (core) and what in the content margin band around it."""
+	import shapely
+	shapely.prepare(core)
+	band = area.difference(core)
+	out = {"content_margin_m": num(cfg.area.content_margin_m), "core_area_m2": num(core.area, 1),
+		"content_area_m2": num(area.area, 1), "band_area_m2": num(band.area, 1)}
+	b_core = [f for f in features if f["kind"] == "building" and core.contains(f["_geom"].centroid)]
+	b_band = [f for f in features if f["kind"] == "building" and not core.contains(f["_geom"].centroid)]
+	src = lambda fs: dict(sorted(Counter(f["provenance"]["source"] for f in fs).items()))  # noqa: E731
+	out["buildings_core"] = {"count": len(b_core), "m2": num(sum(f["_geom"].area for f in b_core), 1), "by_source": src(b_core)}
+	out["buildings_band"] = {"count": len(b_band), "m2": num(sum(f["_geom"].area for f in b_band), 1), "by_source": src(b_band)}
+	for kind in ("road", "path"):
+		geoms = [f["_geom"] for f in features if f["kind"] == kind]
+		total = sum(g.length for g in geoms)
+		inside = sum(g.intersection(core).length for g in geoms)
+		out[f"{kind}_length_m"] = {"core": num(inside, 1), "band": num(total - inside, 1)}
+	return out
+
+
+# ---------------------------------------------------------------- building fill (non-OSM footprints)
+
+
+FILL_OPEN_AREA_TYPES = ("pitch", "playground", "water", "parking")
+FILL_SLIVER_M = 0.4         # opening radius after clipping: drops strips thinner than 0.8 m
+FILL_MAX_CLIPPED = 0.5      # a footprint that loses more than this share to clipping is dropped
+# Small fill footprints and fill footprints in green areas get one storey (default_levels "kiosk"),
+# not the 4-storey global default: park kiosks / WCs / annexes. OSM buildings around İzmir tagged
+# with building:levels and < 50 m² have median 1 level (n = 8; 50-100 m²: median 3, n = 21).
+FILL_SMALL_M2 = 50.0
+FILL_GREEN_TYPES = ("park", "garden", "grass", "playground")
+SMALL_FILL_SOURCE = "estimated:fill_small"
+
+
+def fill_buildings(features: dict, fill_feats: list[dict], meta: dict, mod, cfg, area, to_local, grid) -> dict:
+	"""Add footprints from a fill source (e.g. Microsoft ML footprints) where OSM has no building.
+
+	OSM stays primary. A candidate (sorted by id) must have its centroid in the content area and
+	pass, in order: confidence >= fill_min_confidence (unknown confidence passes), area >=
+	fill_min_area_m2, at most fill_max_osm_overlap of it under OSM buildings, at most
+	fill_max_road_overlap inside the minimum road corridor (road centrelines buffered by
+	roads.min_width_m / 2 + roads.building_clearance_m: a detection across a street is a merged blob
+	or a false positive), at most fill_max_area_overlap inside pitches / playgrounds / water / parking,
+	at most fill_max_osm_overlap under fill footprints accepted before it. What passes is clipped off
+	OSM buildings, the road corridor and earlier fill footprints, opened by FILL_SLIVER_M (no slivers);
+	dropped if it loses more than FILL_MAX_CLIPPED or ends below the minimum area. Heights/levels come
+	from the same default rule as an untagged OSM building (`building=yes`), except footprints under
+	FILL_SMALL_M2 or inside a green area: one storey (SMALL_FILL_SOURCE); always flagged estimated.
+	Mutates `features`; returns stats."""
+	import shapely
+	from shapely.geometry import Polygon
+
+	bc, rc = cfg.buildings, cfg.roads
+	stats = {"source": mod.SOURCE, "release": meta.get("release"), "candidates": 0, "added": 0, "added_m2": 0.0,
+		"clipped": 0, "clipped_m2": 0.0, "rejected": Counter(), "small_or_in_green": 0,
+		"filters": {"min_confidence": bc.fill_min_confidence, "min_area_m2": bc.fill_min_area_m2,
+			"max_osm_overlap": bc.fill_max_osm_overlap, "max_road_overlap": bc.fill_max_road_overlap,
+			"max_area_overlap": bc.fill_max_area_overlap, "open_area_types": list(FILL_OPEN_AREA_TYPES),
+			"road_corridor_half_width_m": num(rc.min_width_m / 2.0 + rc.building_clearance_m),
+			"sliver_m": FILL_SLIVER_M, "max_clipped_share": FILL_MAX_CLIPPED, "small_m2": FILL_SMALL_M2,
+			"green_area_types": list(FILL_GREEN_TYPES)}}
+	osm_b = [f["_geom"] for f in features.values() if f["kind"] == "building"]
+	osm_union = shapely.union_all(osm_b) if osm_b else Polygon()
+	include = set(rc.include)
+	half = rc.min_width_m / 2.0 + rc.building_clearance_m
+	lines = [f["_geom"] for f in features.values() if f["kind"] == "road" and f["props"].get("highway") in include
+		and not f["props"].get("tunnel")]
+	corridor = shapely.union_all([g.buffer(half, quad_segs=4) for g in lines]) if lines else Polygon()
+	opens = [f["_geom"] for f in features.values() if f["kind"] == "area" and f["props"].get("area_type") in FILL_OPEN_AREA_TYPES]
+	open_union = shapely.union_all(opens) if opens else Polygon()
+	greens = [f["_geom"] for f in features.values() if f["kind"] == "area" and f["props"].get("area_type") in FILL_GREEN_TYPES]
+	green_union = shapely.union_all(greens) if greens else Polygon()
+	for g in (osm_union, corridor, open_union, green_union, area):
+		shapely.prepare(g)
+	accepted = []
+	accepted_union = Polygon()
+	sorted_feats = sorted(fill_feats, key=lambda f: f["id"])
+	for raw in sorted_feats:
+		fid = raw["id"]
+		if fid in features:
+			stats["rejected"]["duplicate_id"] += 1
+			continue
+		rings = raw["geometry"]["coordinates"]
+		local = []
+		for ring in rings:
+			arr = np.asarray(ring, dtype=np.float64)
+			x, y = to_local(arr[:, 0], arr[:, 1])
+			local.append(list(zip(np.asarray(x).tolist(), np.asarray(y).tolist())))
+		if len(local[0]) < 4:
+			stats["rejected"]["degenerate"] += 1
+			continue
+		geom, _ = osm_src.repair_polygonal(Polygon(local[0], local[1:]))
+		if geom is None:
+			stats["rejected"]["invalid_unrepairable"] += 1
+			continue
+		if not area.contains(geom.centroid):
+			continue  # outside the content area: not a candidate
+		stats["candidates"] += 1
+		p = raw.get("properties") or {}
+		conf = p.get("confidence")
+		a0 = geom.area
+
+		def share(other):
+			return geom.intersection(other).area / a0 if not other.is_empty else 0.0
+		reason = None
+		if conf is not None and conf >= 0 and conf < bc.fill_min_confidence:
+			reason = "low_confidence"
+		elif a0 < bc.fill_min_area_m2:
+			reason = "too_small"
+		elif share(osm_union) > bc.fill_max_osm_overlap:
+			reason = "overlaps_osm_building"
+		elif share(corridor) > bc.fill_max_road_overlap:
+			reason = "on_road_corridor"
+		elif share(open_union) > bc.fill_max_area_overlap:
+			reason = "in_open_area"
+		elif share(accepted_union) > bc.fill_max_osm_overlap:
+			reason = "overlaps_fill_building"
+		if reason:
+			stats["rejected"][reason] += 1
+			continue
+		clipped_by = [name for name, other in (("osm_buildings", osm_union), ("road_corridor", corridor),
+			("fill_buildings", accepted_union)) if not other.is_empty and geom.intersection(other).area > 0.01]
+		out = geom
+		if clipped_by:
+			cut = shapely.union_all([o for n, o in (("osm_buildings", osm_union), ("road_corridor", corridor),
+				("fill_buildings", accepted_union)) if n in clipped_by])
+			out = geom.difference(cut)
+			out = out.buffer(-FILL_SLIVER_M, join_style="mitre").buffer(FILL_SLIVER_M, join_style="mitre")
+			out = out.intersection(geom).difference(cut)  # the opening never grows past the cut
+			out = finish_polygonal(out)
+			if out is not None:
+				parts = [q for q in _parts(out, 2) if q.area >= bc.fill_min_area_m2]
+				out = None if not parts else (parts[0] if len(parts) == 1 else shapely.union_all(parts))
+				out = finish_polygonal(out) if out is not None else None
+			if out is None or out.area < (1.0 - FILL_MAX_CLIPPED) * a0:
+				stats["rejected"]["clipped_away"] += 1
+				continue
+		else:
+			out = finish_polygonal(out)
+			if out is None:
+				stats["rejected"]["degenerate"] += 1
+				continue
+		props, estimated = building_props({"building": "yes"}, bc)
+		if out.area < FILL_SMALL_M2 or green_union.contains(out.centroid):
+			levels = float(bc.default_levels.get("kiosk", 1))
+			props.update({"levels": num(levels, 1), "height": num(max(levels * bc.level_height_m, bc.min_height_m)),
+				"height_source": SMALL_FILL_SOURCE})
+			stats["small_or_in_green"] += 1
+		height = p.get("height")
+		prov = {"source": mod.SOURCE, "dataset": mod.DATASET, "release": meta.get("release"),
+			"region": p.get("region"), "quadkey": p.get("quadkey"),
+			"confidence": None if conf is None or conf < 0 else round(float(conf), 4),
+			"source_height_m": None if height is None or height <= 0 else round(float(height), 2),
+			"retrieved_at": meta.get("retrieved_at"), "license": mod.LICENSE, "tags": {},
+			"footprint": {"source_area_m2": num(a0), "clipped_m2": num(max(a0 - out.area, 0.0)), "clipped_by": clipped_by}}
+		if clipped_by:
+			stats["clipped"] += 1
+			stats["clipped_m2"] += max(a0 - out.area, 0.0)
+		sx, sy = sample_points(out)
+		z = grid.sample(sx, sy)
+		features[fid] = {"id": fid, "kind": "building", "geometry": to_geojson(out), "props": props, "provenance": prov,
+			"estimated": estimated,
+			"ground": {"min": num(z.min(), Z_DECIMALS), "mean": num(z.mean(), Z_DECIMALS), "max": num(z.max(), Z_DECIMALS)},
+			"_geom": out}
+		accepted.append(out)
+		accepted_union = shapely.union_all(accepted)
+		shapely.prepare(accepted_union)
+		stats["added"] += 1
+		stats["added_m2"] += out.area
+	stats["added_m2"] = num(stats["added_m2"], 1)
+	stats["clipped_m2"] = num(stats["clipped_m2"], 1)
+	stats["rejected"] = dict(sorted(stats["rejected"].items()))
+	return stats

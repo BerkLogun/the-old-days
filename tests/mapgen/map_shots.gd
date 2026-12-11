@@ -4,7 +4,14 @@
 ## --headless); keep it on top, macOS stops drawing covered windows:
 ##   godot --always-on-top --path . res://tests/mapgen/map_shots.tscn -- --map=<id> --out=/some/folder
 ## Options: --map=<id> (default buca_prototype), --out=<folder> (default
-## user://map_shots/<id>), --max-spawns=<n> eye-level views (default 6).
+## user://map_shots/<id>), --max-spawns=<n> eye-level views (default 6),
+## --views=<file.json> only these fixed views (same places before/after a change):
+##   [{"name": "ledge", "x": 21.7, "y": 4.7, "heading": 14.0, "pitch": 0.04, "up": 0.0}, ...]
+##   x/y = local metres east/north (generator coordinates), heading = degrees
+##   counter-clockwise from east (as the manifest's spawn yaw), pitch = radians (default
+##   0.04), up = metres above the ground (0 = the player at eye level on the ground;
+##   > 0 = a free camera that high above the ground, looking along heading/pitch),
+##   "shadows": false = this view without the sun's shadows (diagnostics).
 ##
 ## Views: from each spawn point at eye level, looking along its yaw and back
 ## (spawn_N.png, spawn_N_back.png), then elevated overviews from a separate
@@ -49,6 +56,13 @@ func _ready() -> void:
 		hud.hide()
 	# Let the map settle (imports, shaders) before the first picture.
 	await get_tree().create_timer(1.0).timeout
+	if options.has("views"):
+		await _fixed_views(world, player, String(options["views"]))
+		print("[MapShots] saved to ", ProjectSettings.globalize_path(_out))
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SETTINGS))
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SERVERS_CACHE))
+		main.quit()
+		return
 
 	var spawns := world.get_node("SpawnPoints").get_children()
 	for k in mini(spawns.size(), max_spawns):
@@ -99,6 +113,53 @@ func _ready() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SETTINGS))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SERVERS_CACHE))
 	main.quit()
+
+
+## The views of a --views file (see the header). The ground under each view is
+## found with a downward ray against the map's collision.
+func _fixed_views(world: Node3D, player: Node3D, path: String) -> void:
+	var views: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not views is Array:
+		push_error("map_shots: cannot read views from %s" % path)
+		return
+	var camera := Camera3D.new()
+	camera.near = 0.05
+	camera.far = 300.0
+	world.add_child(camera)
+	var space := world.get_world_3d().direct_space_state
+	var sun := world.get_node_or_null("Sun") as DirectionalLight3D
+	var sun_shadows := sun != null and sun.shadow_enabled
+	for view: Dictionary in views:
+		if sun != null:
+			sun.shadow_enabled = sun_shadows and bool(view.get("shadows", true))
+		var x := float(view.get("x", 0.0))
+		var z := -float(view.get("y", 0.0))
+		var ray := PhysicsRayQueryParameters3D.create(Vector3(x, 500.0, z), Vector3(x, -500.0, z))
+		var hit := space.intersect_ray(ray)
+		var ground := float(hit.position.y) if not hit.is_empty() else 0.0
+		var yaw := deg_to_rad(float(view.get("heading", 0.0))) - PI * 0.5
+		var pitch := float(view.get("pitch", 0.04))
+		var up := float(view.get("up", 0.0))
+		if up <= 0.0:
+			camera.current = false
+			player.teleport(Transform3D(Basis(Vector3.UP, yaw), Vector3(x, ground + 0.05, z)))
+			player.set_look(yaw, pitch)
+		else:
+			camera.global_position = Vector3(x, ground + up, z)
+			camera.rotation = Vector3(pitch, yaw, 0.0)
+			camera.current = true
+		await _shot(String(view.get("name", "view")))
+		var vp := world.get_viewport().get_viewport_rid()
+		print("[MapShots]   %s game view: %d primitives drawn (+%d shadow), %d objects" % [view.get("name", "view"),
+				RenderingServer.viewport_get_render_info(vp, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE,
+					RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME),
+				RenderingServer.viewport_get_render_info(vp, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_SHADOW,
+					RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME),
+				RenderingServer.viewport_get_render_info(vp, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE,
+					RenderingServer.VIEWPORT_RENDER_INFO_OBJECTS_IN_FRAME)])
+	camera.queue_free()
+	if sun != null:
+		sun.shadow_enabled = sun_shadows
 
 
 func _shot(view_name: String) -> void:

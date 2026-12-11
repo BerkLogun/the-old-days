@@ -111,9 +111,10 @@ TREE_SIZE = 128
 TREE_PARTS = {
 	"bark_pine": (0, 0, 16, 128),
 	"bark_plane": (16, 0, 16, 128),
-	"leaves_plane": (32, 0, 96, 42),
-	"leaves_olive": (32, 42, 96, 42),
-	"leaves_pine": (32, 84, 96, 44),
+	"leaves_plane": (32, 0, 96, 32),
+	"leaves_olive": (32, 32, 96, 32),
+	"leaves_pine": (32, 64, 96, 32),
+	"leaves_cypress": (32, 96, 96, 32),
 }
 
 
@@ -1031,18 +1032,20 @@ def paint_tree() -> Canvas:
 		("leaves_plane", (0.3, 0.45, 0.17), (0.5, 0.63, 0.27), (0.14, 0.24, 0.09)),
 		("leaves_olive", (0.4, 0.46, 0.33), (0.58, 0.64, 0.5), (0.22, 0.27, 0.19)),
 		("leaves_pine", (0.2, 0.32, 0.17), (0.34, 0.46, 0.24), (0.09, 0.16, 0.08)),
+		("leaves_cypress", (0.13, 0.24, 0.14), (0.24, 0.36, 0.2), (0.06, 0.12, 0.07)),
 	):
 		x, y, w, h = TREE_PARTS[name]
 		c.gradient_v(x, y, w, h, _shade(base, 1.15), _shade(base, 0.72))
-		# Leaf clusters: lit blobs (more of them towards the top), dark gaps between.
+		# Leaf clusters: lit blobs (more of them towards the top), darker hollows between
+		# (rare and never near-black: on the closed v0.3 crowns they must not read as holes).
 		f1 = c.field(96, 48, 6)[:h, :w]
 		f2 = c.field(96, 48, 3)[:h, :w]
 		t = np.linspace(0.0, 1.0, h, dtype=np.float32)[:, None]
 		lit = (f1 * 0.6 + f2 * 0.4) > 0.05 + 0.5 * t
-		gap = (f1 * 0.5 + f2 * 0.5) < -0.35 + 0.2 * t
+		gap = (f1 * 0.5 + f2 * 0.5) < -0.42 + 0.2 * t
 		region = c.px[y:y + h, x:x + w]
 		region[lit] = region[lit] * 0.4 + np.array(light, np.float32) * 0.6
-		region[gap] = region[gap] * 0.4 + np.array(dark, np.float32) * 0.6
+		region[gap] = region[gap] * 0.6 + np.array(dark, np.float32) * 0.4
 		c.colour_noise(x, y, w, h, 0.04)
 		c.speckle(x, y, w, h, _shade(light, 1.1), 0.02)
 	return c

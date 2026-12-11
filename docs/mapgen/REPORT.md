@@ -64,7 +64,10 @@ AWS, only during `download`, with a generic User-Agent.
   Overpass `osm_base` timestamp. ODbL, © OpenStreetMap contributors.
 - **Copernicus DEM GLO-30** (tile N38 E027, AWS open data), read windowed into a small cached GeoTIFF.
   1″ × 1″ ≈ 24.3 m (E-W) × 30.8 m (N-S) here, EGM2008 heights, WGS84. It is a **surface** model (DSM):
-  smoothed, and partly raised by buildings and trees — not bare earth.
+  smoothed, and partly raised by buildings and trees — not bare earth. Since v0.3 process derives a ground
+  model from it (grey opening with a 45 m disc + 25 m Gaussian, `geometry/terrain.ground_filter`; the raw DSM is
+  kept as `dsm` in `terrain.npz`). FABDEM (bare-earth Copernicus) would be better but is CC BY-NC-SA 4.0
+  (non-commercial), so it is not used.
 - Every feature keeps OSM type, id, all original tags, source and timestamps (`processed/features.json`,
   condensed into `generated_maps/<map>/features.json`); terrain keeps dataset, resolution, CRS,
   vertical datum and tile URLs (`terrain.json`, `map.json`).
@@ -270,3 +273,31 @@ scale bar. On the normal street (no generated map) M says "No map for this place
 of the player on both maps).
 
 Validation now: prototype PASS (0 warnings); full area WARN (the OSM footprint overlap, the network range).
+
+## v0.3 (2026-12-11): map edges, missing buildings, terrain, trees
+
+After playing the full map the user reported missing buildings, roads cut off, gappy trees, and asked
+for more accurate building data. Causes found and fixed:
+- **Edges.** The area is the neighbourhood boundary, which runs along street centrelines; everything was
+  clipped to it, so edge streets were half-wide or ended and the buildings across them were missing.
+  Now everything is built `area.content_margin_m` (40 m) past the boundary (the true area stays the
+  "core" for reports and the minimap outline). Road graph: 15 → 2 connected components; the rest are
+  OSM dead ends and unconnected service ways (not invented).
+- **Missing buildings.** OSM lacks buildings here: Microsoft Global ML Building Footprints (2026-02-03,
+  ODbL) fill places no OSM building covers (113 footprints, 32,279 m² on the full map), with provenance
+  `source: microsoft_ml_footprints`. Full map: 1,245 → 1,681 buildings (1,331 inside the true area;
+  İzmir open data counts 1,425 there).
+- **Heights.** No better source found: on 802 İzmir OSM buildings with `building:levels`, the current
+  defaults err 1.53 storeys on average, GHSL GHS-BUILT-H 1.85; İzmir open data has no per-building floors;
+  Overture needs packages not installed. Defaults kept (small fill footprints and park kiosks get 1 storey).
+- **Terrain.** Copernicus GLO-30 is a surface model; roofs and crowns made bumps and ramps. A ground filter
+  (45 m grey opening + 25 m Gaussian) removes them: building sites > 1.5 m above nearby roads 150 → 47,
+  road cross-slope p95 9.2° → 6.1°. Terrain mesh 8 m. The dark "ledges" seen in game were building shadows.
+  FABDEM (bare-earth Copernicus) would be better but is non-commercial, so it is not used.
+- **Trees.** Crowns were separate see-through lumps on a sparse grid. Now closed crowns, four species
+  (plane, olive, umbrella pine, cypress), groves and rows along park paths, sparse street trees on main
+  roads; a far LOD from 90 m. Full map 980 → 1,948 trees, all marked procedural.
+
+Cost (full map, 32 town views): draw calls 110 → 128, primitives 93k → 54k (+ shadow 26k → 34k),
+frame 1.62 → 1.88 ms on an M2 Pro. Validation: prototype PASS; full area WARN (one OSM footprint
+overlap, network range |x| 672 / |y| 713 m). Screenshots: `docs/mapgen/screenshots/terrain/`.

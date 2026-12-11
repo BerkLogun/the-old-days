@@ -30,6 +30,7 @@ SPAWN_SEPARATION_M = 15.0
 SPAWN_BUILDING_CLEARANCE_M = 4.0
 SPAWN_EDGE_INSET_M = 0.6       # keep the capsule (r ~0.35 m) off the sidewalk edge
 SPAWN_SAMPLE_M = 0.5
+SPAWN_TREE_CLEARANCE_M = 1.5
 
 
 def load_processed(cfg, processed: Path) -> tuple[dict, dict]:
@@ -100,6 +101,11 @@ def choose_spawns(ctx) -> list[list[float]]:
 	window = shapely.intersection(area, shapely.box(-lim, -lim, lim, lim))
 	buildings = gl.get("buildings")
 	keep_out = buildings.buffer(SPAWN_BUILDING_CLEARANCE_M) if buildings is not None and not buildings.is_empty else None
+	# Street trees stand on sidewalks: never spawn into a trunk (vegetation sets ctx.tree_points).
+	trees = getattr(ctx, "tree_points", None) or []
+	if trees:
+		near_trees = shapely.union_all(shapely.buffer(shapely.points(np.asarray(trees, np.float64)), SPAWN_TREE_CLEARANCE_M))
+		keep_out = near_trees if keep_out is None else shapely.union(keep_out, near_trees)
 	road_lines = [line for _fid, line, _hw in gl.get("road_lines", [])]
 	tree = shapely.STRtree(road_lines) if road_lines else None
 	rc = cfg.roads

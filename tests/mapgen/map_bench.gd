@@ -9,6 +9,9 @@
 ##   --street            the playable street (game/world/world.tscn) instead, for reference
 ##   --out=<file.json>   results (default user://map_bench/<id>.json)
 ##   --spawns=<n>        eye-level spawn points used (default 8), 4 headings each
+##   --views=<file.json> these eye-level views instead of the spawn points (the
+##                       map_shots.gd format: [{"name", "x", "y", "heading", "pitch"}, ...],
+##                       local metres east/north, heading in degrees ccw from east)
 ##   --frames=<n>        frames measured per view (default 120, after WARMUP_FRAMES)
 ##   --shots=<folder>    also save a screenshot per view (PNG, retro view)
 ##   Experiments (runtime only, nothing is saved):
@@ -136,6 +139,16 @@ func _ready() -> void:
 		views = STREET_VIEWS
 	else:
 		var spawns := world.get_node("SpawnPoints").get_children()
+		if options.has("views"):
+			spawns = []
+			var space := world.get_world_3d().direct_space_state
+			for v: Dictionary in JSON.parse_string(FileAccess.get_file_as_string(String(options["views"]))):
+				var x := float(v.get("x", 0.0))
+				var z := -float(v.get("y", 0.0))
+				var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(x, 500, z), Vector3(x, -500, z)))
+				var ground := float(hit.position.y) if not hit.is_empty() else 0.0
+				views.append([String(v.get("name", "view")), Vector3(x, ground + 0.05, z),
+						deg_to_rad(float(v.get("heading", 0.0))) - PI * 0.5, float(v.get("pitch", PITCH))])
 		for k in mini(spawns.size(), max_spawns):
 			var spawn := spawns[k] as Node3D
 			for q in 4:

@@ -53,7 +53,11 @@ class AreaConfig:
 	bbox: BBox | None = None
 	polygon: list[list[float]] | None = None       # [[lon, lat], ...]
 	polygon_file: str | None = None                # relative to the yaml
-	margin_m: float = 40.0
+	margin_m: float = 40.0                         # extra data fetched around the area (terrain, clipping context)
+	# Everything (roads, paths, areas, buildings, terrain) is built for the area grown by this
+	# much, so the far side of a boundary street and its buildings exist; the true area stays
+	# the "core" for stats and the map outline (DESIGN.md "Content margin").
+	content_margin_m: float = 40.0
 
 
 @dataclass
@@ -75,7 +79,7 @@ class SourcesConfig:
 
 @dataclass
 class TerrainConfig:
-	mesh_resolution_m: float = 4.0
+	mesh_resolution_m: float = 8.0
 	simplify_tolerance_m: float = 0.0
 	collision_resolution_m: float = 8.0
 	skirt_depth_m: float = 2.0
@@ -89,6 +93,14 @@ class BuildingsConfig:
 	min_height_m: float = 2.5
 	default_levels: dict[str, float] = field(default_factory=lambda: dict(DEFAULT_LEVELS))
 	facade_bay_m: float = 3.0
+	# Extra footprint sources that fill buildings OSM lacks (OSM stays primary; DESIGN.md
+	# "Building fill"). Known: "microsoft" (Global ML Building Footprints, ODbL).
+	fill_sources: list[str] = field(default_factory=list)
+	fill_min_confidence: float = 0.0       # 0 = keep every confidence (Microsoft: -1 = unknown)
+	fill_min_area_m2: float = 12.0         # smaller detections are mostly noise (or sheds)
+	fill_max_osm_overlap: float = 0.2      # share of the footprint already covered by OSM buildings
+	fill_max_road_overlap: float = 0.25    # share inside the minimum road corridor (straddles a street)
+	fill_max_area_overlap: float = 0.5     # share inside a pitch / playground / water / parking area
 
 
 @dataclass
@@ -230,6 +242,11 @@ def _validate(cfg: MapConfig) -> None:
 	if len(given) != 1:
 		raise StageError(f"config area: exactly one of bbox / polygon / polygon_file is required, got {given or 'none'}")
 	_num(a.margin_m, "area.margin_m", nonneg=True)
+	_num(a.content_margin_m, "area.content_margin_m", nonneg=True)
+	if a.content_margin_m > 60:
+		# The DEM window is the area bbox + margin_m + 100 m (sources/dem.py); the terrain grid
+		# reaches content_margin_m + margin_m (+ a DEM pixel for interpolation) past the area.
+		raise StageError(f"config area.content_margin_m: at most 60 m (DEM window), got {a.content_margin_m}")
 	if a.bbox is not None:
 		b = a.bbox
 		for k in ("south", "west", "north", "east"):
@@ -292,6 +309,18 @@ def _validate(cfg: MapConfig) -> None:
 	b.default_levels = {**DEFAULT_LEVELS, **b.default_levels}
 	for k, v in b.default_levels.items():
 		_num(v, f"buildings.default_levels.{k}", positive=True)
+	from .sources import FILL_SOURCES
+	if not isinstance(b.fill_sources, list) or not all(isinstance(x, str) for x in b.fill_sources):
+		raise StageError("config buildings.fill_sources: expected a list of source names")
+	unknown = sorted(set(b.fill_sources) - set(FILL_SOURCES))
+	if unknown:
+		raise StageError(f"config buildings.fill_sources: unknown {', '.join(unknown)} (known: {', '.join(sorted(FILL_SOURCES))})")
+	_num(b.fill_min_confidence, "buildings.fill_min_confidence")
+	_num(b.fill_min_area_m2, "buildings.fill_min_area_m2", nonneg=True)
+	for k in ("fill_max_osm_overlap", "fill_max_road_overlap", "fill_max_area_overlap"):
+		v = _num(getattr(b, k), f"buildings.{k}", nonneg=True)
+		if v > 1:
+			raise StageError(f"config buildings.{k}: a share 0..1, got {v}")
 	r = cfg.roads
 	if not isinstance(r.widths_m, dict):
 		raise StageError("config roads.widths_m: expected a mapping")

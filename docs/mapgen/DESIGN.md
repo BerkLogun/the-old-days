@@ -64,7 +64,7 @@ docs/mapgen/                  DESIGN.md, TOOL_EVALUATION.md, reports
 
 ## Stage 1 — download (`cache/`)
 
-- OSM: one Overpass query per map for the area bbox + `margin_m` (config), saved raw as
+- OSM: one Overpass query per map for the area bbox + max(`margin_m`, `content_margin_m`) (config), saved raw as
   `cache/osm/<map_id>-<sha1(query)[:12]>.json` with a sidecar `.meta.json`
   `{url, query, retrieved_at, osm_base_timestamp (Overpass "osm3s.timestamp_osm_base"), element_count, sha256}`.
   Reused unless `--force`. Mirrors tried in order; generic User-Agent (`common.USER_AGENT`).
@@ -74,6 +74,17 @@ docs/mapgen/                  DESIGN.md, TOOL_EVALUATION.md, reports
   `cache/dem/<dataset>-<bbox hash>.tif` + `.meta.json` (dataset, tile ids, URLs, native resolution, CRS EPSG:4326,
   vertical datum EGM2008, retrieved_at, license/attribution). Source modules are pluggable:
   `sources/dem.py` has a registry `DEM_SOURCES = {"copernicus_glo30": ...}`.
+- Building fill sources (only those in `buildings.fill_sources`; registry `sources.FILL_SOURCES`):
+  `microsoft` = Microsoft Global ML Building Footprints (`sources/msbuildings.py`). The index
+  `https://minedbuildings.z5.web.core.windows.net/global-buildings/dataset-links.csv` lists one gzipped
+  GeoJSON-lines file per (region, zoom-9 quadkey); every row for the quadkeys of the OSM bbox is fetched
+  (Buca: `Turkey` + `Asia` for `122100310`), the raw tile cached as `cache/msbuildings/<region>_<quadkey>.csv.gz`
+  (reused unless `--force`), and the footprints whose bbox meets the OSM bbox are written to
+  `cache/msbuildings/<map_id>-<sha1(bbox)[:12]>.geojson` + `.meta.json`
+  `{dataset, release (from the URL, e.g. 2026-02-03), index_url, tiles [{region, quadkey, url, bytes, sha256,
+  features_in_bbox}], bbox_wsen, feature_count, retrieved_at, sha256, license ODbL-1.0, attribution}`.
+  Footprints have no ids: `msft/<sha1 of the WGS84 coordinates at 1e-7°>[:12]` (stable within a release;
+  a footprint listed in two regions counts once).
 - `--offline`: only the cache, a missing file is a `StageError`.
 
 ## Stage 2 — process (`work/<map_id>/processed/`)
@@ -81,8 +92,10 @@ docs/mapgen/                  DESIGN.md, TOOL_EVALUATION.md, reports
 `features.json`:
 ```json
 {"crs": "EPSG:32635", "origin": {"lat":..,"lon":..,"easting":..,"northing":..}, "vertical_origin_m": 112.3,
- "area": {"type": "Polygon", "coordinates": [...]},          // local metric
- "source": {"osm": {...meta...}, "dem": {...meta...}}, "generated_at": "...",
+ "area": {"type": "Polygon", "coordinates": [...]},          // local metric: the BUILT extent (core + content margin)
+ "core_area": {...}, "content_margin_m": 40,                 // the configured area (stats, map outline)
+ "source": {"osm": {...meta...}, "dem": {...meta...}, "microsoft": {...meta...}}, "generated_at": "...",
+ "attribution": ["© OpenStreetMap contributors", "<DEM>", "Building footprints © Microsoft ..."],
  "features": [ FEATURE, ... ]}                               // sorted by id
 ```
 FEATURE:
@@ -95,13 +108,14 @@ FEATURE:
  "estimated": ["height", ...],                               // props whose value is NOT from the source
  "ground": {"min": .., "mean": .., "max": ..}}               // z from the DEM (local, metres), buildings/areas
 ```
-- Clipped to the map area (buildings: kept whole if their centroid is inside, else dropped;
-  lines/areas: clipped). Invalid polygons repaired with `shapely.make_valid` (counted in stats);
+- Clipped to the built extent `area` (buildings: kept whole if their centroid is inside, else dropped;
+  lines/areas: clipped) — see "Content margin" below. Invalid polygons repaired with `shapely.make_valid` (counted in stats);
   unrepairable dropped (counted). Duplicates (same OSM id) and degenerate features (area < 1 m², length < 0.5 m) dropped.
 - `props` per kind:
   - building: `building` (type tag), `height`, `min_height`, `levels`, `roof_shape`, `roof_levels`,
     `height_source` ∈ `osm:height`, `osm:building:levels`, `estimated:type_default`, `estimated:global_default`,
-    `name`, `address`.
+    `estimated:fill_small`, `name`, `address`. Fill buildings (see "Building fill") have `provenance.source`
+    `microsoft_ml_footprints` and `tags: {}`.
   - road: `highway`, `width`, `width_source` ∈ `osm:width`, `estimated:lanes`, `estimated:class_default`,
     `estimated:fitted_to_buildings`, `lanes`, `oneway`, `surface`, `sidewalk` (both|left|right|no|separate|unknown),
     `layer`, `bridge`, `tunnel`, `name`; fitted roads also `width_left`, `width_right` (surface extent left/right of
@@ -114,10 +128,72 @@ FEATURE:
   listed in `estimated` and never written back as if real.
 - `terrain.npz`: `heights` float32 (rows, cols) on a regular **local metric** grid,
   `x0, y0, dx, dy` (cell centres: x = x0 + c·dx, y = y0 + r·dy, r grows **north**), resampled
-  bilinearly from the DEM at its native spacing (~30 m; no fake detail). `terrain.json`: dataset,
-  native resolution (arc-seconds and metres), source CRS, target CRS, vertical datum, nodata handling,
-  min/max, `vertical_origin_m`.
-- `stats.json`: counts per kind, repaired/dropped/estimated counts, warnings.
+  bilinearly from the DEM at its native spacing (~30 m; no fake detail) **after the ground filter** (v0.3);
+  `dsm` float32 = the same grid from the unfiltered DEM (diagnostics, not used by generate). `terrain.json`:
+  dataset, native resolution (arc-seconds and metres), source CRS, target CRS, vertical datum, nodata handling,
+  min/max, `vertical_origin_m`, `ground_filter` (method, why, parameters, lowered mean/max, raised max, cells
+  lowered > 1 m).
+- **Ground filter** (v0.3, `geometry/terrain.ground_filter`, called by process on the native raster after nodata
+  fill): Copernicus GLO-30 is a DSM, so roofs and tree crowns raise cells by metres, and the cubic surface through
+  those cells drew bumps, ramps and facets between streets. Grey morphological opening with a disc of
+  `GROUND_OPENING_RADIUS_M` = 45 m (removes raised blobs narrower than ~90 m: blocks of flats, tree clumps) then a
+  Gaussian of `GROUND_SMOOTH_SIGMA_M` = 25 m (removes the opening's kinks and per-cell noise); the raster is padded
+  by odd reflection first, so planes stay planes to the edge. Measured on the Atatürk area (raw DSM → ground
+  model): building sites > 1.5 m above the roads within 40 m 150 → 47 (max 4.97 → 4.26 m), road cross-slope p95
+  9.2° → 6.1° (max 19.8° → 12.1°), 4 m-grid slope p95 12.6° → 8.2° (max 26.7° → 14.3°), curvature (Laplacian) p99
+  0.36 → 0.06; mean lowering 0.79 m, max 9.65 m; the foot of steep slopes is rounded up by ≤ 4.1 m. Radii 30–75 m
+  and sigmas 15–30 m were compared; smaller radii leave block bumps, larger ones flatten real spurs. FABDEM
+  (bare-earth Copernicus) is CC BY-NC-SA 4.0 (non-commercial) and is **not** used.
+- `stats.json`: counts per kind, repaired/dropped/estimated counts, warnings; `content` (core vs band:
+  areas, buildings count/m²/by source, road and path length) and `building_fill` (per source: candidates, added,
+  added_m2, clipped, rejected by reason, small_or_in_green, the filter values).
+
+### Content margin (v0.3)
+
+The configured area of a real map follows administrative lines, which run along street centrelines; clipping
+to it halved the boundary streets and dropped the buildings across them. So process builds everything for
+`area` = the configured area grown by `area.content_margin_m` (default 40 m, round joins, holes left after
+growing filled — an enclave surrounded by content is not a hole in the ground) and keeps the configured
+area as `core_area`. Roads, paths and areas are clipped to `area`, buildings kept whole if their centroid is
+in it; the terrain grid is `area` bounds + `margin_m`. Generate, export and the ground stage use `area` (the
+built extent) unchanged; stats (`content`), validate's `crs` check (configured polygon vs `core_area`, and
+`area` = `core_area` grown by the margin), the minimap outline and the preview's dark outline use `core_area`.
+`content_margin_m` <= 60 (the DEM window is the area bbox + `margin_m` + 100 m); the OSM / Microsoft
+downloads cover max(`margin_m`, `content_margin_m`). Maps processed before v0.3 have no `core_area`:
+readers fall back to `area`.
+
+### Building fill (v0.3)
+
+`buildings.fill_sources: [microsoft]` adds footprints OSM lacks; OSM stays primary (`process.fill_buildings`,
+after all OSM features, before the road-width fit so fill buildings count as facades). Candidates (sorted by
+id, centroid in `area`) are rejected, in this order, for: confidence < `fill_min_confidence` (unknown passes);
+area < `fill_min_area_m2` (12); > `fill_max_osm_overlap` (0.2) under OSM buildings; > `fill_max_road_overlap`
+(0.25) inside the minimum road corridor (included, non-tunnel road centrelines buffered by
+`roads.min_width_m / 2 + roads.building_clearance_m` = 1.7 m: a detection across a street is a merged blob or
+a false positive); > `fill_max_area_overlap` (0.5) inside pitch/playground/water/parking areas; >
+`fill_max_osm_overlap` under fill footprints accepted before it. A survivor is clipped off OSM buildings, the
+corridor and earlier fill footprints, opened by 0.4 m (no slivers), parts < the minimum area dropped; rejected
+(`clipped_away`) if it lost > 50 %. Props: the `building=yes` height rule (global default), except footprints
+< 50 m² or with the centroid in a park/garden/grass/playground: one storey (`default_levels.kiosk`,
+`height_source: estimated:fill_small`; around İzmir OSM buildings < 50 m² tagged with levels have median 1).
+Always `estimated: [height, levels]`. Provenance: `{source: microsoft_ml_footprints, dataset, release, region,
+quadkey, confidence, source_height_m (null: the dataset says -1 = unknown), retrieved_at, license: ODbL-1.0,
+tags: {}, footprint: {source_area_m2, clipped_m2, clipped_by: [osm_buildings|road_corridor|fill_buildings]}}`.
+The source's attribution goes into `features.json` `attribution` (export copies it to map.json, the minimap
+names it). Deterministic: the result does not depend on the input order (tested).
+
+### Building heights: sources evaluated (v0.3, not adopted)
+
+Heights stay the OSM tags or the default rule. Evaluated against 802 OSM buildings with `building:levels` in
+38.33–38.48 N, 27.05–27.27 E (Overpass, 2026-12-11): for buildings <= 8 storeys (n = 529) the type defaults
+have MAE 1.53 storeys (55 % within ±1); GHSL GHS-BUILT-H R2023A ANBH (JRC, 100 m / 3″ average net building
+height, CC BY 4.0, tile R6_C21 12 MB) rounded to 3 m storeys has MAE 1.83–1.86 (46–48 % within ±1;
+correlation with the true levels 0.16), on residential types 1.83–1.93 vs 1.56. A footprint-area model
+(r = 0.36) ties the defaults on a held-out half (MAE 1.54 vs 1.54). The İzmir open data portal has no
+per-building height or floor data for Buca (only per-district floor-count histograms, CC BY: Buca 57,628
+buildings, 4 storeys most common at 23.8 %, mean 3.24; and building counts per mahalle: Atatürk 1,425
+"yapı"). Overture buildings would need duckdb/pyarrow (not installed); in Turkey its heights come mainly from
+OSM, so they add little over the OSM tags already used.
 
 ## Stage 3 — generate (`work/<map_id>/meshes/`)
 
@@ -125,7 +201,7 @@ Builders take a `GenerationContext` and return `list[MeshPart]` (see `meshdata.p
 `chunks.py` clips/merges them into chunks.
 
 - Terrain: bicubic/bilinear interpolation of `heights` onto a grid of `terrain.mesh_resolution_m`
-  (default 4 m), optional decimation of flat areas (`terrain.simplify_tolerance_m`). `TerrainSampler.height_at`
+  (default 8 m; the ground-filtered DEM is smooth), optional decimation of flat areas (`terrain.simplify_tolerance_m`). `TerrainSampler.height_at`
   must reproduce the drawn surface exactly (same triangles). Collision: `TerrainCollision`
   (same or coarser grid). The terrain covers the area bbox (+ margin).
 - Ground surfaces (roads, sidewalks, paths, green, plaza) are 2D polygons draped on the terrain:
@@ -230,6 +306,7 @@ area:                             # exactly one of bbox / polygon / polygon_file
   # polygon: [[lon, lat], ...]    # WGS84 ring
   # polygon_file: buca_ataturk_area.geojson   (relative to the yaml)
   margin_m: 40                    # extra data fetched around the area (terrain, clipping context)
+  content_margin_m: 40            # everything is built this far past the area (<= 60); the area stays the "core"
 crs: EPSG:32635
 origin: auto                      # or {lat: .., lon: ..}
 chunk_size_m: 128
@@ -237,7 +314,7 @@ sources:
   osm: {endpoints: ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"], timeout_s: 120}
   dem: {source: copernicus_glo30}
 terrain:
-  mesh_resolution_m: 4.0
+  mesh_resolution_m: 8.0         # smooth ground model: 8 m deviates <= 6.6 cm from the cubic surface
   simplify_tolerance_m: 0.0       # 0 = keep the full grid
   collision_resolution_m: 8.0
   skirt_depth_m: 2.0              # vertical skirt on the outer edge of the map
@@ -249,6 +326,12 @@ buildings:
   default_levels: {default: 4, apartments: 5, residential: 4, house: 2, detached: 2, commercial: 3, retail: 2,
                    school: 3, mosque: 3, garage: 1, garages: 1, shed: 1, roof: 1, kiosk: 1, construction: 4}
   facade_bay_m: 3.0
+  fill_sources: []                # [microsoft]: Microsoft ML footprints where OSM has none ("Building fill")
+  fill_min_confidence: 0.0        # Microsoft confidence (-1 = unknown passes)
+  fill_min_area_m2: 12.0
+  fill_max_osm_overlap: 0.2       # shares 0..1 of the candidate footprint
+  fill_max_road_overlap: 0.25
+  fill_max_area_overlap: 0.5
 roads:
   widths_m: {motorway: 14, trunk: 12, primary: 12, secondary: 10, tertiary: 8, residential: 6.5,
              unclassified: 6, living_street: 5, service: 4, pedestrian: 6, footway: 2, path: 1.5,
@@ -289,7 +372,16 @@ export:
   the `Paths` object. Faces < 1e-6 m² are dropped after welding. Terrain simplification is uniform coarsening
   (no chunk-border cracks); collision grid is refined until it deviates ≤ 0.05 m from the render surface.
 - Buildings: balcony bays get a 1 m balcony box; exposed basement storeys where the ground drops ≥ 2 m;
-  rooftop solar heaters (decoration). Trees are one `Trees`/`TreeCollision` part per chunk.
+  rooftop solar heaters (decoration). Trees (v0.3) are one `Trees` and one `TreesLod` part per tree (anchor =
+  trunk) and one `TreeCollision` part per chunk.
+- Trees (v0.3, `geometry/vegetation.py` docstring has the details): species plane (broadleaf), olive, pine
+  (umbrella) and cypress, each a closed low-poly crown (shared vertices, outward faces) with the trunk running into
+  it — the v0.2 trees were 2–3 separate lumps with see-through gaps, flat-shaded, small crowns on a 9 m grid.
+  Triangles: plane 98, olive 100, pine 96, cypress 58 (stand-in 26 / 16). Procedural trees (ids
+  `procedural/tree/<n>`, `placement` park | alley | street, never claimed as OSM): park interior on the jittered
+  grid, species by 36 m grove; alleys along footways inside parks every 10 m; street trees only on the sidewalks of
+  trunk/primary/secondary/tertiary roads (half of the 45 m runs) and along streets bordering a park. Spawn points
+  keep `SPAWN_TREE_CLEARANCE_M` (1.5 m) from trunks.
 - Export writes a `.glb.import` per chunk (`generate_lods=false`: an LOD of the terrain would poke through
   roads 3 cm above it). `features.json` lists `chunks` (a clipped feature spans several), not `chunk`.
   `map.json` `files` = sha256 per output file (relative paths, excluding itself and `.import` files).
@@ -332,7 +424,7 @@ export:
 Binding for generate/export/validate and the Godot side; measured in `docs/mapgen/perf/` (`tests/mapgen/map_bench.gd`).
 
 - **Object kinds and render cells.** `meshdata.RENDER_OBJECTS` / `COLLISION_OBJECTS` are object *kinds*. Kinds in
-  `geometry/lod.py CELL_SIZES` (`Buildings` 64 m, `BuildingsLod` 64 m, `Trees` 64 m; each divides `chunk_size`, and
+  `geometry/lod.py CELL_SIZES` (`Buildings` 64 m, `BuildingsLod` 64 m, `Trees` 64 m, `TreesLod` 64 m; each divides `chunk_size`, and
   a `BuildingsLod` cell holds whole `Buildings` cells) are split inside each chunk into square cells: object
   `"<Kind>_<a>_<b>"` holds cell (a, b) = (east, north) index from the chunk's south-west corner. Other kinds stay
   one object per chunk named after the kind. Every manifest object entry has `"kind"`; cell objects also
@@ -352,13 +444,22 @@ Binding for generate/export/validate and the Godot side; measured in `docs/mapge
   `no_shadow` (Terrain, Roads, Sidewalks, Paths, Green, BuildingsLod); gives every `BuildingsLod_a_b`
   `visibility_range_begin = lod_distance_m` (110), `end = draw_distance_m` (260), margins `lod_margin_m` (8, hysteresis);
   makes every `Buildings_a_b` a visibility child (`visibility_parent`) of its far cell, so exactly one of the two is
-  drawn (hierarchical LOD; distances are from the far cell's AABB centre); gives `Trees_a_b` `end = tree_distance_m`
-  (220). `camera_far` (`camera_far_m`, 300) is the far plane a camera showing the map should use
+  drawn (hierarchical LOD; distances are from the far cell's AABB centre); gives `TreesLod_a_b`
+  `begin = tree_lod_distance_m` (90), `end = tree_distance_m` (220) and makes `Trees_a_b` its visibility child
+  (v0.3; without a TreesLod cell `Trees_a_b` gets `end = tree_distance_m`). The detailed trees cast no shadow: a
+  shadow-only copy of the cell's stand-ins (`TreesShadow_a_b`, created at `_ready`, `end = tree_lod_distance_m`)
+  casts it — the stand-in lies inside the tree, so it never shades the tree's own surface, and a park view's
+  shadow pass drops from ~100k to ~20k primitives. `camera_far` (`camera_far_m`, 300) is the far plane a camera showing the map should use
   (`tests/mapgen/generated_map_loader.gd` applies it). `configure(extra)` re-applies with overrides (tests' overview
   cameras). Old map.tscn files without the script still load (the test loader attaches it).
 - Why these numbers: the afternoon fog (exponential, density 0.014) leaves `exp(-0.014 d)` of a surface's colour:
   6 % at 200 m, 2.6 % at 260 m — under one step of the 32-level retro colour. With 64 m cells (half diagonal 45 m)
   the far LOD is never closer than ~65 m, where the fog already covers ~60 %.
+- Trees v0.3, measured (map_bench, scratch Atatürk build, same data; v0.2 trees and 4 m terrain → v0.3 trees,
+  TreesLod at 90 m and the 8 m terrain): 32 town views 110 → 128 draw calls, 93k → 54k primitives (+26k → +34k
+  shadow), frame 1.62 → 1.88 ms; 8 park views 82 → 114 draw calls, 82k → 62k primitives (+30k → +18k shadow),
+  frame 1.61 → 1.86 ms; video memory 55.5 → 65.5 MiB; 980 → 1948 trees. Without the stand-ins a park view drew
+  240–285k primitives. The draw calls are the per-cell TreesLod/TreesShadow objects.
 - Not used: Godot occlusion culling (OccluderInstance3D/ArrayOccluder3D per building prism, `use_occlusion_culling`
   on the game SubViewport) — measured on buca_ataturk in the Compatibility renderer: no fewer objects drawn with
   per-building occluders and +0.1 ms CPU, so dropped. Mesh auto-LOD (`generate_lods`) stays off (terrain LOD

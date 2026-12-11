@@ -75,9 +75,14 @@ def build_query(bbox_wsen, timeout_s: float) -> str:
 	return QUERY_TEMPLATE.format(timeout=int(timeout_s), s=f"{s:.5f}", w=f"{w:.5f}", n=f"{n:.5f}", e=f"{e:.5f}")
 
 
+def download_margin_m(cfg) -> float:
+	"""Data is fetched for the area bbox + this: margin_m, or more when the built content reaches further."""
+	return max(float(cfg.area.margin_m), float(getattr(cfg.area, "content_margin_m", 0.0)))
+
+
 def query_for(cfg) -> str:
 	area = cfg.area_polygon_lonlat()
-	return build_query(margin_bbox(area.bounds, cfg.area.margin_m), cfg.sources.osm.timeout_s)
+	return build_query(margin_bbox(area.bounds, download_margin_m(cfg)), cfg.sources.osm.timeout_s)
 
 
 def cache_paths(map_id: str, query: str) -> tuple[Path, Path]:

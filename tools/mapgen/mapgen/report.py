@@ -75,6 +75,8 @@ def source_counts(d) -> dict:
 			"total": len(b),
 			"by_height_class": {k: hc.get(k, 0) for k in ("real", "levels", "estimated")},
 			"by_height_source": height_sources,
+			"by_footprint_source": _count((f.get("provenance") or {}).get("source") for f in b),
+			"footprint_m2_by_source": _footprint_m2(b),
 			"by_type": _count((f.get("props") or {}).get("building") for f in b),
 		},
 		"roads": {
@@ -97,6 +99,18 @@ def source_counts(d) -> dict:
 			if (f.get("props") or {}).get("area_type") not in green_types),
 		"trees_osm": len(d.features_of("tree")),
 	}
+
+
+def _footprint_m2(buildings) -> dict:
+	from shapely.geometry import shape
+	out: dict[str, float] = {}
+	for f in buildings:
+		try:
+			k = str((f.get("provenance") or {}).get("source"))
+			out[k] = out.get(k, 0.0) + shape(f["geometry"]).area
+		except Exception:  # noqa: BLE001
+			pass
+	return {k: round(v, 1) for k, v in sorted(out.items())}
 
 
 def mesh_counts(d) -> dict:
@@ -259,8 +273,10 @@ def build_report(d, checks: list, probe: dict, ok: bool) -> dict:
 		"godot_probe": probe,
 		"determinism": (by["determinism"].values if "determinism" in by else {}),
 		"previews": (by["previews"].values.get("files") if "previews" in by else {}),
-		"attribution": ["© OpenStreetMap contributors (ODbL)",
-			"Copernicus DEM GLO-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA"],
+		"content": (d.stats or {}).get("content") if isinstance(d.stats, dict) else None,
+		"building_fill": (d.stats or {}).get("building_fill") if isinstance(d.stats, dict) else None,
+		"attribution": ((d.features_doc or {}).get("attribution") or ["© OpenStreetMap contributors (ODbL)",
+			"Copernicus DEM GLO-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA"]),
 	}
 	return _jsonable(rep)
 
@@ -318,6 +334,7 @@ def to_markdown(rep: dict) -> str:
 	hc = b.get("by_height_class") or {}
 	lines += [
 		f"| Buildings | {b.get('total', 0)} (height: real {hc.get('real', 0)}, from levels {hc.get('levels', 0)}, estimated {hc.get('estimated', 0)}) |",
+		f"| Building footprints | {_fmt_dict(b.get('by_footprint_source'))} (m²: {_fmt_dict(b.get('footprint_m2_by_source'))}) |",
 		f"| Road segments | {r.get('segments', 0)}: {_fmt_dict(r.get('by_class'))} |",
 		f"| Road width source | {_fmt_dict(r.get('by_width_source'))} |",
 		f"| Paths | {(c.get('paths') or {}).get('segments', 0)}: {_fmt_dict((c.get('paths') or {}).get('by_class'))} |",
@@ -329,6 +346,18 @@ def to_markdown(rep: dict) -> str:
 		f"(render {(m.get('render') or {}).get('triangles', 0)}, collision {(m.get('collision') or {}).get('triangles', 0)}) |",
 		f"| Output size | {_bytes((rep.get('output_size') or {}).get('total_bytes', 0))} "
 		f"(GLB {_bytes((rep.get('output_size') or {}).get('glb_bytes', 0))}) |",
+		"",
+	]
+	cs = rep.get("content") or {}
+	if cs:
+		bc, bb = cs.get("buildings_core") or {}, cs.get("buildings_band") or {}
+		lines.append(f"| Content margin | {cs.get('content_margin_m')} m around the area ({cs.get('core_area_m2')} m² core, "
+			f"{cs.get('band_area_m2')} m² band): buildings core {bc.get('count')} / band {bb.get('count')}, roads core "
+			f"{(cs.get('road_length_m') or {}).get('core')} m / band {(cs.get('road_length_m') or {}).get('band')} m |")
+	for name, fs in sorted((rep.get("building_fill") or {}).items()):
+		lines.append(f"| Building fill ({name}) | {fs.get('added')} of {fs.get('candidates')} candidates added "
+			f"({fs.get('added_m2')} m², {fs.get('clipped')} clipped), rejected {_fmt_dict(fs.get('rejected'))} |")
+	lines += [
 		"",
 		"## Estimated vs source-derived",
 		"",

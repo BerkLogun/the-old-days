@@ -497,10 +497,10 @@ def place_area_labels(lab: Labeller, features) -> None:
 # --------------------------------------------------------------------------- render
 
 
-def _area(doc: dict):
+def _area(doc: dict, key: str = "area"):
 	from shapely.geometry import shape
 	try:
-		area = shape(doc["area"]) if doc.get("area") else None
+		area = shape(doc[key]) if doc.get(key) else None
 	except Exception:  # noqa: BLE001
 		return None
 	return None if area is None or area.is_empty else area
@@ -612,8 +612,11 @@ def render(doc: dict, *, road_widths: dict | None = None, max_side: int = MAX_SI
 		if f.get("kind") == "building":
 			_fill(img, draw, r, _shape(f), BUILDING, outline=BUILDING_EDGE)
 
-	if area is not None:
-		for poly in _polygons(area):
+	# The outline is the configured area (`core_area`); the built extent around it (content
+	# margin) is land without an outline.
+	core = _area(doc, "core_area") or area
+	if core is not None:
+		for poly in _polygons(core):
 			draw.line(r.pts(poly.exterior.coords), fill=OUTLINE, width=2)
 
 	lab = Labeller(img, r)
@@ -627,12 +630,20 @@ def rect(r: Raster) -> dict:
 	return {"x_min": r.x0, "x_max": r.x1, "z_min": round(-r.y1, 6), "z_max": round(-r.y0, 6)}
 
 
-def minimap_info(r: Raster, *, map_id: str, title: str, labels: list[dict]) -> dict:
+def attribution_for(doc: dict) -> str:
+	"""OSM, plus every other footprint source the features use (e.g. Microsoft building fill)."""
+	extra = sorted({str((f.get("provenance") or {}).get("source")) for f in doc.get("features") or []}
+		- {"openstreetmap", "None"})
+	names = {"microsoft_ml_footprints": "Microsoft (building footprints, ODbL)"}
+	return "; ".join([ATTRIBUTION] + [names.get(x, x) for x in extra])
+
+
+def minimap_info(r: Raster, *, map_id: str, title: str, labels: list[dict], attribution: str = ATTRIBUTION) -> dict:
 	return {
 		"format": FORMAT_VERSION,
 		"map_id": map_id,
 		"title": title,
-		"attribution": ATTRIBUTION,
+		"attribution": attribution,
 		"image": IMAGE_NAME,
 		"width": r.w,
 		"height": r.h,
@@ -657,7 +668,7 @@ def write(doc: dict, out_dir: Path, *, map_id: str, title: str, road_widths: dic
 	tmp = png.with_name(png.name + ".tmp")
 	img.save(tmp, format="PNG", optimize=False, compress_level=9)
 	tmp.replace(png)
-	info = minimap_info(r, map_id=map_id, title=title, labels=labels)
+	info = minimap_info(r, map_id=map_id, title=title, labels=labels, attribution=attribution_for(doc))
 	common.write_json(out_dir / JSON_NAME, info)
 	log.info("minimap: %dx%d px, %.2f m/px, %d labels -> %s", r.w, r.h, r.m, len(labels), out_dir)
 	return {"png": png, "json": out_dir / JSON_NAME}

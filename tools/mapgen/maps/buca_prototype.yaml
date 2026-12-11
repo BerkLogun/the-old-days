@@ -11,4 +11,7 @@ seed: 1
 area:
   bbox: {south: 38.37297, west: 27.18536, north: 38.37521, east: 27.18822}
   margin_m: 40
+  content_margin_m: 40
 chunk_size_m: 128
+buildings:
+  fill_sources: [microsoft]    # Microsoft ML footprints where OSM has no building

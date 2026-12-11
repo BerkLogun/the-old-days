@@ -28,7 +28,7 @@ def test_minimal_config_takes_defaults(tmp_path):
 	assert cfg.area.bbox.south == 38.373 and cfg.area.polygon is None and cfg.area.polygon_file is None
 	assert cfg.sources.osm.endpoints[0] == "https://overpass-api.de/api/interpreter"
 	assert cfg.sources.osm.timeout_s == 120 and cfg.sources.dem.source == "copernicus_glo30"
-	assert cfg.terrain.mesh_resolution_m == 4.0 and cfg.terrain.collision_resolution_m == 8.0
+	assert cfg.terrain.mesh_resolution_m == 8.0 and cfg.terrain.collision_resolution_m == 8.0
 	assert cfg.buildings.level_height_m == 3.0 and cfg.buildings.roof_extra_m == 0.6
 	assert cfg.buildings.default_levels["default"] == 4 and cfg.buildings.default_levels["apartments"] == 5
 	assert cfg.roads.widths_m["residential"] == 6.5 and cfg.roads.sidewalk_width_m == 2.0

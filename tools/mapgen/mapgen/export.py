@@ -218,7 +218,7 @@ def compact_features(features: list[dict], feature_chunks: dict[str, list[str]])
 		item = {
 			"id": f["id"],
 			"kind": f.get("kind"),
-			"provenance": {k: prov[k] for k in ("source", "osm_type", "osm_id") if k in prov},
+			"provenance": {k: prov[k] for k in ("source", "osm_type", "osm_id", "release", "confidence") if k in prov},
 			"estimated": list(f.get("estimated") or []),
 			"chunks": feature_chunks.get(f["id"], []),
 		}
@@ -358,11 +358,19 @@ def run(cfg, godot_import: bool = True) -> Path:
 		features = sorted(proc_data.get("features") or [], key=lambda f: f["id"])
 		compact = compact_features(features, {k: sorted(v) for k, v in feature_chunks.items()})
 		source = proc_data.get("source") or {}
+		# processed/features.json lists every credit its sources need (OSM, DEM, building fills);
+		# older processed output has none: credit OSM and the DEM.
+		# The OSM credit always names the licence (ODbL), whatever wording process used.
+		attribution = [OSM_ATTRIBUTION if "OpenStreetMap" in str(a) else str(a)
+			for a in (proc_data.get("attribution") or [])] \
+			or [OSM_ATTRIBUTION, _dem_attribution(source.get("dem") or {})]
+		if OSM_ATTRIBUTION not in attribution:
+			attribution.insert(0, OSM_ATTRIBUTION)
 		common.write_json(tmp / "features.json", {
 			"map_id": map_id, "crs": crs, "origin": origin,
 			"source": {k: {kk: vv for kk, vv in (v or {}).items() if kk in
 				("url", "retrieved_at", "osm_base_timestamp", "dataset", "sha256", "license")} for k, v in source.items()},
-			"attribution": [OSM_ATTRIBUTION, _dem_attribution(source.get("dem") or {})],
+			"attribution": attribution,
 			"features": compact,
 		}, indent=None)
 		# In-game map image (mapgen/minimap.py, owned by the minimap work); optional until it lands.
@@ -399,7 +407,7 @@ def run(cfg, godot_import: bool = True) -> Path:
 				if b_lo and b_hi else None,
 			"spawn_points_godot": [[*pos, yaw] for pos, yaw in spawns],
 			"sources": source,
-			"attribution": [OSM_ATTRIBUTION, _dem_attribution(source.get("dem") or {})],
+			"attribution": attribution,
 			"counts": {"chunks": len(chunk_info), "objects": n_objects, "vertices": n_vertices,
 				"triangles": n_triangles, "features": len(features), "features_by_kind": kinds,
 				"spawn_points": len(spawns)},
