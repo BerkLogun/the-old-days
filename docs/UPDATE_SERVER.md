@@ -8,7 +8,7 @@ how the server that hands it to the launcher is deployed. The formats
 **Status (2026-12-11): deployed.** `https://olddays-updates.berkod.dev`
 serves the `stable` channel from the Coolify application `olddays-updates`
 (project `olddays`, environment `production`), image
-`ghcr.io/berklogun/olddays-updates:1`, data in `/srv/olddays-updates` on the
+`ghcr.io/berklogun/olddays-updates:2` (since 2026-12-11; 1 had no server list), data in `/srv/olddays-updates` on the
 VPS. Releases so far:
 
 | Date | Game | Minimum launcher | Notes |
@@ -17,6 +17,7 @@ VPS. Releases so far:
 | 2026-12-10 | 0.6.1 | 1.0.1 | microphone works after the first-time permission without a restart |
 | 2026-12-10 | 0.7.0 | 1.0.1 | fresh cigarettes and beer at the bakkal (the crates in front of the shop) |
 | 2026-12-11 | 0.8.0 | 1.0.1 | the game remembers players and the ground between sessions; network protocol 3, so the dedicated server was redeployed with it |
+| 2026-12-11 | 0.9.0 | 1.0.1 | server list in the main menu (one click to join), name and last address remembered; protocol still 3, the game server was not redeployed |
 
 The launchers are attached to the GitHub release `v0.6.0` (now 1.0.1). The
 dedicated server runs image `0.8.0-a8d0bb5` (protocol 3): 0.7.0 and older
