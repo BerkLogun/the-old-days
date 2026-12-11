@@ -23,6 +23,7 @@
 [ext_resource type="PackedScene" path="res://assets/models/environment/Env_StreetLamp_01.glb" id="lamp"]
 [ext_resource type="PackedScene" path="res://assets/models/environment/Env_Kiosk_01.glb" id="kiosk"]
 [ext_resource type="PackedScene" path="res://assets/models/furniture/Furniture_Bench_01.glb" id="bench"]
+[ext_resource type="PackedScene" path="res://game/world/shop_display.tscn" id="shop_display"]
 
 [node name="World" type="Node3D"]
 script = ExtResource("2_world")
@@ -136,6 +137,9 @@ sides = "hWW"
 upper_storeys = 4
 plaster_color = Color(0.93, 0.74, 0.62, 1)
 variation = 1
+
+[node name="Bakkal" parent="Buildings" instance=ExtResource("shop_display")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -26, 0.11, -6.5)
 
 [node name="ApartmentB" type="Node3D" parent="Buildings"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7, 0.11, -6.5)

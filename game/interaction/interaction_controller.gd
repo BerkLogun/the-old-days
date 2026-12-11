@@ -12,6 +12,8 @@ extends Node
 signal hint_changed(hint: String)
 ## An action can't be done right now; [param reason] says why ("No lighter.").
 signal refused(reason: String)
+## Something worth a short message happened to our items ("Got a fresh beer.").
+signal notified(text: String)
 
 var _items: ItemHolder
 
@@ -20,6 +22,7 @@ var _items: ItemHolder
 func setup(items: ItemHolder, input: PlayerInput) -> void:
 	_items = items
 	_items.state_changed.connect(_on_items_changed)
+	_items.event_played.connect(_on_item_event)
 	input.action_pressed.connect(_on_action_pressed)
 
 
@@ -53,6 +56,11 @@ func _on_action_pressed(action: StringName) -> void:
 			var item := _item_in_slot(slot) if slot > 0 else null
 			if item != null:
 				perform(ItemHolder.Action.EQUIP, item.id)
+
+
+func _on_item_event(item_id: StringName, event: StringName) -> void:
+	if event == ItemDefinition.REFILL:
+		notified.emit("Got a fresh %s." % ItemCatalog.find(item_id).display_name.to_lower())
 
 
 func _on_items_changed() -> void:

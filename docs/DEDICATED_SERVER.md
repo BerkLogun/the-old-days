@@ -23,7 +23,7 @@ tools/export_server.sh                       # build/server/olddays-server.arm64
 # The container image (from that export), and the same pushed for the VPS
 tools/build_server_image.sh                  # olddays-server:<version>
 tools/build_server_image.sh --push           # ghcr.io/berklogun/olddays-server
-docker run -p 7777:7777/udp -v olddays-data:/data olddays-server:0.7.0
+docker run -p 7777:7777/udp -v olddays-data:/data olddays-server:0.8.0
 ```
 
 Clients join it like any host: Join, the server's address, port 7777.
@@ -125,8 +125,8 @@ the server logs each client's and never compares it. The first log line says
 what the server is:
 
 ```
-[Network server 1] dedicated server on *:7777, up to 4 players, version 0.7.0, protocol 3
-[Network server 1] player 1218257481 joined as "Ali" (1/4), game version 0.7.0
+[Network server 1] dedicated server on *:7777, up to 4 players, version 0.8.0, protocol 3
+[Network server 1] player 1218257481 joined as "Ali" (1/4), game version 0.8.0
 [Network server 1] rejecting peer 1992988357 (game version 0.6.1): This server needs a newer game (network protocol 3, yours 2). Please update with the launcher.
 ```
 
@@ -146,8 +146,8 @@ below). So:
 - 0.5.0 → 0.6.0 is such a release (protocol 1 → 2). A 0.5.0 server answers a
   0.6.0 client with its old message, "Version mismatch: host has 0.5.0, you
   have 0.6.0+proto.2."
-- 0.6.x → 0.7.0 is one too (protocol 2 → 3: the `World/Persistence` node and
-  its RPCs). 0.7.0 is not released yet; when it is, the server image must
+- 0.7.0 → 0.8.0 is one too (protocol 2 → 3: the `World/Persistence` node and
+  its RPCs). 0.8.0 is not released yet; when it is, the server image must
   go out with it, with the `/data` storage below in place first.
 
 Both ends also need the same scene tree: replication finds nodes
@@ -309,7 +309,7 @@ nothing is built on the VPS.
   export, 165 MB (the server binary is 67 MB of it). Runs as user `olddays`
   (uid 10001). Settings through `OLDDAYS_*` environment variables, as above;
   the image sets port 7777, metrics every 60 s, the stop file and
-  `OLDDAYS_DATA_DIR=/data`. From 0.7.0 the image has a `/data` folder owned
+  `OLDDAYS_DATA_DIR=/data`. From 0.8.0 the image has a `/data` folder owned
   by `olddays` and declares it a `VOLUME`: the save lives there.
 - **Registry:** GitHub Container Registry, private:
   `ghcr.io/berklogun/olddays-server`, tags `<version>-<commit>` (one per
@@ -328,12 +328,15 @@ nothing is built on the VPS.
   - Memory limit 256 MB, memory + swap 256 MB; no CPU limit.
   - Restart policy `unless-stopped` (Coolify's default).
   - Environment variables `OLDDAYS_MAX_PLAYERS=4`, `OLDDAYS_METRICS_INTERVAL=60`
-    (the image's defaults, set explicitly). Image `0.6.0-f0e9112`
-    (protocol 2, launcher release) since 2026-12-10; `0.5.0-716344a` (voice
-    chat) earlier that day; `0.4.0-ab59d2f` (text chat) from 2026-12-09,
-    `0.3.0-a963da1` before. Game 0.6.1 changed no netcode, so the server
-    stayed on 0.6.0.
-  - **Persistent storage for `/data` (needed from 0.7.0, not set up yet).**
+    (the image's defaults, set explicitly). Image `0.6.1-4f6e754`
+    (protocol 2, the bakkal refill of game 0.7.0, built before the version
+    bump) since 2026-12-10 19:00; `0.6.0-f0e9112` (launcher release) earlier
+    that day, `0.5.0-716344a` (voice chat) before it; `0.4.0-ab59d2f` (text
+    chat) from 2026-12-09, `0.3.0-a963da1` before. Game 0.6.1 changed no
+    netcode, so the server stayed on 0.6.0 for it. The refill needs the new
+    server (old servers don't have the shop's nodes), though not a protocol
+    bump: deploy the server with or before the client.
+  - **Persistent storage for `/data` (needed from 0.8.0, not set up yet).**
     Without it Docker gives each new container an empty anonymous volume,
     so every redeploy (which replaces the container) starts with an empty
     save, and the old volumes pile up. In Coolify: the application →

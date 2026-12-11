@@ -4,7 +4,7 @@ What the game keeps between sessions, who keeps it, and how far it can be
 trusted. Code overview: [ARCHITECTURE.md](ARCHITECTURE.md). How it travels:
 [NETWORKING.md](NETWORKING.md).
 
-Status: built for 0.7.0 (network protocol 3), not yet released. No accounts
+Status: built for 0.8.0 (network protocol 3), not yet released. No accounts
 and no passwords: each copy of the game has an identity file, and the server
 remembers what that identity had.
 

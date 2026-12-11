@@ -119,6 +119,8 @@ func _refresh() -> void:
 
 
 func _on_event(item_id: StringName, event: StringName) -> void:
+	if event == ItemDefinition.REFILL:
+		return # Nothing to animate: state_changed already shows the fresh item.
 	_end_event()
 	var item := ItemCatalog.find(item_id)
 	_event_model = get_model(item_id)

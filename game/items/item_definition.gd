@@ -16,6 +16,9 @@ extends Resource
 const EQUIP := &"equip"
 const PUT_AWAY := &"put_away"
 const DROP := &"drop"
+## A fresh one from the shop (RefillPoint). Sent to the owner only, for the
+## HUD message; the new state arrives as usual and the hands don't animate.
+const REFILL := &"refill"
 
 ## Stable identifier, sent over the network and (later) saved.
 @export var id := &""

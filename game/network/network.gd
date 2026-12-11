@@ -22,7 +22,7 @@ extends Node
 ##   client                         host
 ##   join() -> ENet connect   --->  peer_connected (pending, register timeout starts)
 ##   connected_to_server
-##   _request_join(name, "0.7.0+proto.3")
+##   _request_join(name, "0.8.0+proto.3")
 ##                            --->  same protocol? free slot? -> roster add
 ##                            <---  _accept_join(roster)        (to the new client)
 ##                            <---  _add_roster_entry(id, name) (to everyone else)
@@ -50,12 +50,12 @@ enum State { OFFLINE, HOSTING, CONNECTING, CONNECTED }
 ## synchronizer properties), or a packet format (movement, voice, item state).
 ## The server must then be redeployed when the client release is published
 ## (docs/DEDICATED_SERVER.md). 1 was every release up to 0.5.0 (no protocol
-## in the handshake), 2 was 0.6.x, 3 added World/Persistence (0.7.0). The
+## in the handshake), 2 was 0.6.x and 0.7.0, 3 added World/Persistence (0.8.0). The
 ## release tooling reads this line; keep its form.
 const PROTOCOL_VERSION := 3
 ## What a handshake without a protocol means: a 0.5.0 or older client.
 const LEGACY_PROTOCOL := 1
-## Between game version and protocol in the handshake: "0.7.0+proto.3".
+## Between game version and protocol in the handshake: "0.8.0+proto.3".
 const HANDSHAKE_SEPARATOR := "+proto."
 ## Longest game version a client may report (it is written to the log).
 const MAX_LOGGED_VERSION_LENGTH := 32

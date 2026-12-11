@@ -40,7 +40,7 @@ will be dealt with, or why it is accepted.
   (extrapolation) until the late snapshot arrives. Your own movement is
   unaffected.
 
-- **Saving (0.7.0, not yet released) trusts a bearer secret sent in the
+- **Saving (0.8.0, not yet released) trusts a bearer secret sent in the
   clear.** A player is whoever has their `identity.cfg`: the id and secret go
   over ENet unencrypted, so someone who can read the traffic can copy them and
   play as that player on that server. Losing the file loses the character
@@ -88,9 +88,9 @@ will be dealt with, or why it is accepted.
   that delays its identify can hit this (the item is gone, not dropped).
 - **Nothing can edit the save while the server runs.** No command deletes,
   renames or moves a saved player; edit `save.json` with the server stopped.
-- **The dedicated server on the VPS has no persistent `/data` yet.** The 0.7.0
+- **The dedicated server on the VPS has no persistent `/data` yet.** The 0.8.0
   image keeps its save in `/data`; Coolify needs a persistent storage there
-  before 0.7.0 is deployed, or every redeploy starts an empty save
+  before 0.8.0 is deployed, or every redeploy starts an empty save
   (docs/DEDICATED_SERVER.md, "Deployment").
 
 - **No automatic reconnect.** After a lost connection, a server restart or a
@@ -152,7 +152,7 @@ will be dealt with, or why it is accepted.
   object yet (dropped items are spawned, and the spawner already brings late
   joiners up to date). Build it with the first door, seat or switch, so its
   first user tests it. Players, pockets and dropped items have the pair since
-  0.7.0, for saving (docs/PERSISTENCE.md).
+  0.8.0, for saving (docs/PERSISTENCE.md).
 - **Asset scripts overwrite hand edits.** The three props are built by Python
   scripts next to their `.blend`; running a script again replaces the `.blend`
   and its texture. Fine while all art is scripted; once someone edits a

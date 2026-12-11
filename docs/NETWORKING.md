@@ -59,7 +59,7 @@ connect, 5 s to send the join request, 8 s without traffic drops a peer.
 
 **Versions.** Two numbers, independent of each other:
 
-- the **game version** (`config/version` in `project.godot`, `0.7.0`): what
+- the **game version** (`config/version` in `project.godot`, `0.8.0`): what
   players and logs see, and what the launcher installs. Never compared.
 - the **network protocol** (`const PROTOCOL_VERSION := 3` in `network.gd`):
   two machines can play together when theirs are equal, whatever their game
@@ -67,7 +67,7 @@ connect, 5 s to send the join request, 8 s without traffic drops a peer.
   before it, and nobody is locked out while the others update.
 
 The handshake is one string, `"<game version>+proto.<N>"`
-(`Network.handshake_version()`, e.g. `0.7.0+proto.3`), in the version argument
+(`Network.handshake_version()`, e.g. `0.8.0+proto.3`), in the version argument
 `_request_join` has always had. `NetworkSession.parse_handshake` reads it on
 the host:
 
@@ -80,7 +80,7 @@ the host:
 | anything malformed | protocol 0 | "This server could not read your game's version. Please update with the launcher." |
 
 Protocol history: 1 is every release up to 0.5.0 (no protocol in the
-handshake), 2 is 0.6.0 and 0.6.1, 3 is 0.7.0 (not yet released), which added
+handshake), 2 is 0.6.0 to 0.7.0, 3 is 0.8.0 (not yet released), which added
 the `World/Persistence` node and its two RPCs.
 
 The reason is shown in the client's menu (the `_rejected` RPC, as for "The

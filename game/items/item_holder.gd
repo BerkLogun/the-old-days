@@ -352,6 +352,46 @@ static func _whole_number(value: Variant, or_null := false) -> Variant:
 	return null if or_null else -1
 
 
+## "" if [param item_id] can be refilled at the shop right now, otherwise why
+## not. Only items the player starts with (starting_items) and can hold, and
+## only when the one they carry isn't as fresh as it started, or is gone
+## (dropped).
+func check_refill(item_id: StringName) -> String:
+	var item := _starting_item(item_id)
+	if item == null:
+		return "You can't take that."
+	if has_item(item_id) and state_of(item_id) == item.initial_state():
+		return "You already have a fresh %s." % item.display_name.to_lower()
+	if is_busy():
+		return "Your hands are busy."
+	return ""
+
+
+## Host only, after [method check_refill]: puts [param item_id] back the way
+## the player started with it (initial_state): the carried one is replaced in
+## place (and stays in the hand if it was there), a missing one is put in the
+## pockets. Never more than the one the player started with: a second request
+## finds it fresh and is refused. Replacing a missing one is limited
+## ([member _restocks]), so drop-and-refill can't fill the street with cans.
+## No busy lock (nothing to animate). Tells only the owner (event REFILL), for
+## the HUD.
+func refill(item_id: StringName) -> void:
+	assert(multiplayer.is_server(), "Only the host changes items.")
+	var item := _starting_item(item_id)
+	var next := net_state.duplicate(true)
+	var index := _index_of(item_id)
+	if index >= 0:
+		next.carried[index].state = item.initial_state()
+	elif _restocks.allow(get_owner_peer()):
+		next.carried.append({"item": item.id, "state": item.initial_state()})
+	else:
+		return
+	net_state = next
+	var owner_peer := get_owner_peer()
+	if owner_peer == multiplayer.get_unique_id() or owner_peer in multiplayer.get_peers():
+		_play.rpc_id(owner_peer, item.id, ItemDefinition.REFILL)
+
+
 ## What USE will do right now, as a short verb for hints ("" if nothing).
 func use_verb() -> String:
 	var held := get_equipped()
@@ -363,6 +403,10 @@ func use_verb() -> String:
 ## Item requests per player: the game sends at most a few a second (actions
 ## take seconds); shared by all holders, keyed by the sender.
 static var _limiter := RateLimiter.new("item requests", 8.0, 8.0)
+## Shop refills of an item the player no longer has (dropped, a flicked butt),
+## per player: one of each at once, then one per 30 s. Far more than smoking
+## and drinking use up; it only stops drop-and-refill loops.
+static var _restocks := RateLimiter.new("shop restocks", 1.0 / 30.0, 2.0)
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -417,6 +461,15 @@ func _drop(item: ItemDefinition, state: Dictionary) -> void:
 	var player := get_player()
 	if world != null and player != null:
 		world.drop_item(item.id, state, player.get_hand_position(), player.rotation.y)
+
+
+## The starting item with [param item_id] that the shop has, or null: only
+## items you hold and use up (not the lighter).
+func _starting_item(item_id: StringName) -> ItemDefinition:
+	for item in starting_items:
+		if item != null and item.id == item_id and item.is_holdable():
+			return item
+	return null
 
 
 func _index_of(item_id: StringName) -> int:

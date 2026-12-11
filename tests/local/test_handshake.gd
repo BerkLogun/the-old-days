@@ -41,7 +41,7 @@ func _test_parser() -> void:
 	check(not NetworkSession.game_version().contains("+"), "game_version() is the plain game version")
 	_parses("0.6.0+proto.2", "0.6.0", 2)
 	_parses("0.6.1+proto.2", "0.6.1", 2)
-	_parses("0.7.0+proto.3", "0.7.0", 3)
+	_parses("0.8.0+proto.3", "0.8.0", 3)
 	_parses("1.12.3-beta_4+proto.17", "1.12.3-beta_4", 17)
 	_parses("0.6.0+proto.999999", "0.6.0", 999999)
 	print("Legacy (no protocol): protocol 1")
