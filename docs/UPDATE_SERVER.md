@@ -18,6 +18,7 @@ VPS. Releases so far:
 | 2026-12-10 | 0.7.0 | 1.0.1 | fresh cigarettes and beer at the bakkal (the crates in front of the shop) |
 | 2026-12-11 | 0.8.0 | 1.0.1 | the game remembers players and the ground between sessions; network protocol 3, so the dedicated server was redeployed with it |
 | 2026-12-11 | 0.9.0 | 1.0.1 | server list in the main menu (one click to join), name and last address remembered; protocol still 3, the game server was not redeployed |
+| 2026-12-11 | 0.10.0 | 1.0.1 | hold the mouse button to keep smoking/drinking; drinking and chain-smoking make you tipsy / give a head rush (cosmetic); protocol still 3, the game server was not redeployed |
 
 The launchers are attached to the GitHub release `v0.6.0` (now 1.0.1). The
 dedicated server runs image `0.8.0-a8d0bb5` (protocol 3): 0.7.0 and older
