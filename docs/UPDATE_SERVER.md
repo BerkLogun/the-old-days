@@ -72,10 +72,11 @@ about 70 MB, and static files cost almost nothing to serve.
 (multi-arch, has linux/arm64) plus one config file.
 
 - Runs as uid 101, listens on 8080 (plain HTTP; Traefik terminates TLS).
-- Serves `/srv/updates` and only the three kinds of path above; anything else
+- Serves `/srv/updates` and only the three kinds of path above, plus the
+  game's server list `/servers.json` (image 2 and newer); anything else
   is 404, including directory listings and the temporary names an upload in
   progress uses.
-- `manifest.json` and `manifest.json.sig`: `Cache-Control: no-cache`.
+- `manifest.json`, `manifest.json.sig` and `servers.json`: `Cache-Control: no-cache`.
 - `packages/*.zip`: `Cache-Control: public, max-age=31536000, immutable`
   (a version's zip is never replaced).
 - Range requests work without configuration: nginx answers them for static
@@ -89,15 +90,43 @@ about 70 MB, and static files cost almost nothing to serve.
 
 `docker/update-server/test.sh` builds the image, runs it on
 `127.0.0.1:18080` with fake files and checks all of the above (health,
-headers, Range, 404s, 405, non-root), then removes the container. **It has
-not been run:** Docker was not running on the release Mac when this was
-written. Run it once before the first deploy.
+headers, Range, 404s, 405, non-root, the server list), then removes the
+container. Last run 2026-12-11 on the MacBook: all pass.
 
 Expected footprint (estimates, not measured): image about 20 MB compressed,
 5 to 10 MB of RAM, no CPU to speak of. A 64 MB memory limit is plenty. Disk:
 each release adds its packages (0.5.0 measured: Windows 39.5 MB + macOS
 31.1 MB = 70.6 MB); old packages are never deleted automatically, remove
 versions nobody can still need by hand.
+
+## Server list
+
+From game 0.9.0 the main menu lists servers to join with one click. The list
+is `/servers.json` at the top of the served directory (not per channel, so
+`/srv/olddays-updates/servers.json` on the VPS):
+
+```json
+{ "version": 1,
+  "servers": [ { "name": "The Old Days", "address": "92.5.57.199", "port": 7777 } ] }
+```
+
+The copy in the repository is `docker/update-server/servers.json`. To change
+the list (a new address, another server), edit it and run
+
+```
+OLDDAYS_UPDATE_SSH=user@host OLDDAYS_UPDATE_PATH=/srv/olddays-updates \
+  tools/release/publish_servers.sh
+```
+
+which checks the file, renames it in, and reads it back over HTTPS. Games see
+it the next time the menu opens; no release is needed.
+
+In the game (`game/network/server_list.gd`): at most 20 servers, names cut
+to 32 characters, an entry with a bad address or port is skipped. The list is
+not signed (a forged one can only point players at another game server). If
+the file can't be fetched, the menu shows the last list it got (cached in
+`user://servers_cache.json`), or the official server compiled into the game.
+Image 1 has no `/servers.json` (404): the game then keeps its built-in list.
 
 ## First deploy (Coolify, admin.berkod.dev)
 

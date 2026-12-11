@@ -50,7 +50,11 @@ There is an always-on server on the internet. Nobody has to host and nobody
 needs router settings.
 
 1. Type your name.
-2. Under Host IP type 92.5.57.199 (port 7777) and click Join.
+2. Click Join next to "The Old Days" under Servers.
+
+The game remembers your name (and any address you typed) for next time. Older
+games (0.8.0 and before) have no list: type 92.5.57.199 (port 7777) under
+Host IP and click Join.
 
 Up to 4 players at once. If it says "This server needs a newer game", update
 with the launcher. If it says "This server is out of date" or "Version
