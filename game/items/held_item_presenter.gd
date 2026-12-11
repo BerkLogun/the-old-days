@@ -13,12 +13,17 @@ extends Node3D
 ## view) and ThirdPersonItems (everyone else's).
 
 var items: ItemHolder
+## While an item plays an event (ItemModel.play): true if it follows on the
+## same event that was still playing (another sip with the can still at the
+## lips), so the model need not raise the hand again.
+var continuing := false
 
 var _models: Dictionary[StringName, ItemModel] = {}
 var _sequence: Tween
 ## The model playing the current event, and a tool it brought into the other
 ## hand (the lighter), with the markers that should meet while it's in use.
 var _event_model: ItemModel
+var _event := &""
 var _tool: ItemModel
 var _tool_marker := &""
 var _target_marker := &""
@@ -121,9 +126,11 @@ func _refresh() -> void:
 func _on_event(item_id: StringName, event: StringName) -> void:
 	if event == ItemDefinition.REFILL:
 		return # Nothing to animate: state_changed already shows the fresh item.
+	continuing = _is_sequence_running() and _event_model == get_model(item_id) and _event == event
 	_end_event()
 	var item := ItemCatalog.find(item_id)
 	_event_model = get_model(item_id)
+	_event = event
 	_sequence = create_tween().set_parallel()
 	match event:
 		ItemDefinition.EQUIP:
@@ -148,6 +155,7 @@ func _end_event() -> void:
 	if _event_model != null:
 		_event_model.end_event()
 		_event_model = null
+	_event = &""
 	if _tool != null:
 		_tool.end_event()
 		_tool.visible = false

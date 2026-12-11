@@ -81,7 +81,9 @@ port forwarding, CGNAT and the Tailscale / ZeroTier route.
     ember catches), take a drag (hand to mouth, ember flares, smoke breathed out), open
     the can (tab), take a sip. A cigarette lasts 10 drags, a can 6 sips; the cigarette
     burns down and smokes from the tip while lit. Holding the button keeps going: the
-    next drag or sip follows as soon as the last one is done.
+    can or cigarette stays at the lips and the next sip or drag follows on before
+    the hand would lower (`ItemDefinition.continue_after`; the host accepts that
+    use while the last one still plays). Let go and the hand comes down.
   - Drink a lot and you get tipsy, chain-smoke and you get a head rush
     (`game/player/intoxication.gd`): your view sways and the retro screen pass wobbles,
     doubles and darkens at the edges; other players see your upper body sway. Cosmetic

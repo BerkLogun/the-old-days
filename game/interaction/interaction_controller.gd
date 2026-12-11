@@ -8,9 +8,11 @@ extends Node
 ## Number keys are item slots: input action item_slot_N takes out (or puts
 ## away) the item whose definition has slot N.
 ##
-## Holding the use key keeps using: as soon as a sip or a drag has played out
-## the next one is asked for, until the key is let go or the item can't be
-## used any more (the can is empty). Only the first press reports a refusal.
+## Holding the use key keeps using until the key is let go or the item can't
+## be used any more (the can is empty): a sip or a drag is followed on while
+## the hand is still at the mouth (ItemDefinition.continue_after), anything
+## else (opening, lighting) once it has played out. Only the first press
+## reports a refusal.
 
 ## The key hints changed (see [method hint_text]).
 signal hint_changed(hint: String)
@@ -22,6 +24,10 @@ signal notified(text: String)
 ## After a use has played out, wait this much longer before asking again
 ## (the host may have accepted it a moment before we heard of it).
 const REPEAT_MARGIN := 0.1
+## Asking to follow on a sip or a drag: this much after the moment the host
+## allows it (we heard of the event after the host started it, so the host
+## is further on than we are).
+const FOLLOW_ON_MARGIN := 0.05
 ## While held but nothing is playing (the hands were busy taking it out, or
 ## the host didn't answer), ask again this often.
 const RETRY_INTERVAL := 0.4
@@ -105,8 +111,11 @@ func _on_item_event(item_id: StringName, event: StringName) -> void:
 	if event == ItemDefinition.REFILL:
 		notified.emit("Got a fresh %s." % ItemCatalog.find(item_id).display_name.to_lower())
 	elif not event in [ItemDefinition.EQUIP, ItemDefinition.PUT_AWAY, ItemDefinition.DROP]:
-		# A use (a sip, a drag, lighting up): the next one once it has played out.
-		_repeat_in = ItemCatalog.find(item_id).duration_of(event) + REPEAT_MARGIN
+		# A use (a sip, a drag, lighting up): the next one while still at the
+		# mouth if it can follow on, else once it has played out.
+		var item := ItemCatalog.find(item_id)
+		var after := item.continue_after(event)
+		_repeat_in = after + FOLLOW_ON_MARGIN if after >= 0.0 else item.duration_of(event) + REPEAT_MARGIN
 
 
 func _on_items_changed() -> void:

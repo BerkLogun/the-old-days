@@ -84,6 +84,16 @@ func intake(_event: StringName) -> Dictionary:
 	return {}
 
 
+## Seconds into [param event] after which the same use may follow straight
+## on (while the hands are still at the mouth: holding the use key keeps a
+## sip or a drag going instead of lowering and raising the hand); -1 if the
+## next action must wait until the event is over (duration_of). The host
+## accepts such a use while still busy; a follow-on of an event can follow
+## on again.
+func continue_after(_event: StringName) -> float:
+	return -1.0
+
+
 ## How long [param event] takes; the holder accepts nothing else meanwhile.
 func duration_of(event: StringName) -> float:
 	match event:
