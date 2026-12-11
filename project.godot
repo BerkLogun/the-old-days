@@ -121,6 +121,14 @@ retro_vertex_snap={
 "type": "float",
 "value": 0.0
 }
+screen_dizziness={
+"type": "float",
+"value": 0.0
+}
+screen_head_rush={
+"type": "float",
+"value": 0.0
+}
 
 [rendering]
 

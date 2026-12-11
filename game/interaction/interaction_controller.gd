@@ -7,6 +7,10 @@ extends Node
 ##
 ## Number keys are item slots: input action item_slot_N takes out (or puts
 ## away) the item whose definition has slot N.
+##
+## Holding the use key keeps using: as soon as a sip or a drag has played out
+## the next one is asked for, until the key is let go or the item can't be
+## used any more (the can is empty). Only the first press reports a refusal.
 
 ## The key hints changed (see [method hint_text]).
 signal hint_changed(hint: String)
@@ -15,7 +19,17 @@ signal refused(reason: String)
 ## Something worth a short message happened to our items ("Got a fresh beer.").
 signal notified(text: String)
 
+## After a use has played out, wait this much longer before asking again
+## (the host may have accepted it a moment before we heard of it).
+const REPEAT_MARGIN := 0.1
+## While held but nothing is playing (the hands were busy taking it out, or
+## the host didn't answer), ask again this often.
+const RETRY_INTERVAL := 0.4
+
 var _items: ItemHolder
+var _use_held := false
+## Seconds until the next use is asked for while the use key is held.
+var _repeat_in := 0.0
 
 
 ## Called by the local Player. Remote players free this node instead.
@@ -24,6 +38,29 @@ func setup(items: ItemHolder, input: PlayerInput) -> void:
 	_items.state_changed.connect(_on_items_changed)
 	_items.event_played.connect(_on_item_event)
 	input.action_pressed.connect(_on_action_pressed)
+	input.action_released.connect(_on_action_released)
+
+
+## Holds (or lets go of) the use key, as the player's input does: while
+## held, uses are repeated. For tests and for anything that takes over input.
+func set_use_held(held: bool) -> void:
+	_use_held = held
+	if held:
+		# Pressed again while a sip still plays: carry on once it's done.
+		_repeat_in = maxf(_repeat_in, RETRY_INTERVAL)
+
+
+func is_use_held() -> bool:
+	return _use_held
+
+
+func _process(delta: float) -> void:
+	_repeat_in = maxf(_repeat_in - delta, 0.0)
+	if not _use_held or _items == null or _repeat_in > 0.0:
+		return
+	_repeat_in = RETRY_INTERVAL
+	if _items.check(ItemHolder.Action.USE).is_empty():
+		_items.request(ItemHolder.Action.USE)
 
 
 ## Asks for [param action] ([param item_id] for EQUIP), or reports why it can't be done.
@@ -48,6 +85,7 @@ func _item_in_slot(slot: int) -> ItemDefinition:
 func _on_action_pressed(action: StringName) -> void:
 	match action:
 		&"use_item":
+			set_use_held(true)
 			perform(ItemHolder.Action.USE)
 		&"drop_item":
 			perform(ItemHolder.Action.DROP)
@@ -58,9 +96,17 @@ func _on_action_pressed(action: StringName) -> void:
 				perform(ItemHolder.Action.EQUIP, item.id)
 
 
+func _on_action_released(action: StringName) -> void:
+	if action == &"use_item":
+		set_use_held(false)
+
+
 func _on_item_event(item_id: StringName, event: StringName) -> void:
 	if event == ItemDefinition.REFILL:
 		notified.emit("Got a fresh %s." % ItemCatalog.find(item_id).display_name.to_lower())
+	elif not event in [ItemDefinition.EQUIP, ItemDefinition.PUT_AWAY, ItemDefinition.DROP]:
+		# A use (a sip, a drag, lighting up): the next one once it has played out.
+		_repeat_in = ItemCatalog.find(item_id).duration_of(event) + REPEAT_MARGIN
 
 
 func _on_items_changed() -> void:

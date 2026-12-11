@@ -10,6 +10,8 @@ const SIP := &"sip"
 @export var sips := 6
 @export var open_time := 0.9
 @export var sip_time := 2.2
+## Alcohol in one sip (Intoxication units; a can is 6 sips).
+@export var alcohol_per_sip := 1.0
 
 
 func initial_state() -> Dictionary:
@@ -32,6 +34,10 @@ func use(_holder: ItemHolder, state: Dictionary) -> StringName:
 
 func use_verb(state: Dictionary) -> String:
 	return "Drink" if state.open else "Open"
+
+
+func intake(event: StringName) -> Dictionary:
+	return {Intoxication.ALCOHOL: alcohol_per_sip} if event == SIP else {}
 
 
 func duration_of(event: StringName) -> float:

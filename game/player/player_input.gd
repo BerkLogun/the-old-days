@@ -16,6 +16,10 @@ extends Node
 
 ## A one-off action was pressed: one of [constant ACTIONS] or item_slot_N.
 signal action_pressed(action: StringName)
+## A key from [constant ACTIONS] that was pressed while looking was let go
+## (also sent for each such key still down when looking stops), for actions
+## that keep going while held (holding use keeps drinking).
+signal action_released(action: StringName)
 ## Looking around started or stopped (mouse captured or released, input
 ## enabled or disabled).
 signal looking_changed(looking: bool)
@@ -40,6 +44,8 @@ var enabled := true:
 
 var _look := Vector2.ZERO
 var _was_looking := false
+## Actions from ACTIONS pressed while looking and not yet released.
+var _held: Dictionary[StringName, bool] = {}
 
 
 func _ready() -> void:
@@ -130,7 +136,14 @@ func _unhandled_input(event: InputEvent) -> void:
 	var action := _action_of(event)
 	if action != &"":
 		get_viewport().set_input_as_handled()
+		if action in ACTIONS:
+			_held[action] = true
 		action_pressed.emit(action)
+		return
+	for held: StringName in _held.keys():
+		if event.is_action_released(held):
+			get_viewport().set_input_as_handled()
+			_release(held)
 
 
 func _action_of(event: InputEvent) -> StringName:
@@ -144,8 +157,21 @@ func _action_of(event: InputEvent) -> StringName:
 	return &""
 
 
+## True while [param action] (one of [constant ACTIONS]) is held down.
+func is_held(action: StringName) -> bool:
+	return _held.has(action)
+
+
+func _release(action: StringName) -> void:
+	if _held.erase(action):
+		action_released.emit(action)
+
+
 func _update_looking() -> void:
 	var looking := is_looking()
 	if looking != _was_looking:
 		_was_looking = looking
+		if not looking:
+			for held: StringName in _held.keys():
+				_release(held)
 		looking_changed.emit(looking)

@@ -56,6 +56,10 @@ const SIDES: Array[String] = ["R", "L"]
 @export var run_lean_degrees := 8.0
 ## How quickly limbs blend towards their target pose (per second).
 @export var blend_speed := 12.0
+## Upper-body sway when as dizzy as it gets (set_sway), sideways and
+## forward/back, in degrees at the chest.
+@export var sway_roll_degrees := 7.0
+@export var sway_pitch_degrees := 3.5
 
 var state := State.IDLE
 var upper_body := UpperBody.FREE
@@ -88,6 +92,10 @@ var _legs := {}  ## "R"/"L" -> [thigh turn, knee bend], blended
 var _lean := 0.0
 var _phase := 0.0
 var _swing := 0.0
+## 0..1, see set_sway; eased towards _sway_target.
+var _sway := 0.0
+var _sway_target := 0.0
+var _sway_time := randf() * 100.0
 
 
 func _ready() -> void:
@@ -167,9 +175,17 @@ func update_locomotion(horizontal_speed: float, on_floor: bool, delta: float) ->
 		var leg_blend := blend if state == State.AIR else 1.0
 		_legs[side] = [(_legs[side][0] as Quaternion).slerp(legs[side][0], leg_blend),
 			lerpf(_legs[side][1], legs[side][1], leg_blend)]
+	_sway = lerpf(_sway, _sway_target, clampf(delta, 0.0, 1.0))
+	_sway_time += delta
 	# The body dips as the legs spread, so the planted foot stays on the ground.
 	position.y = -_leg_length * (1.0 - cos(leg)) if state != State.AIR else 0.0
 	_apply_pose(leg)
+
+
+## How dizzy the player is, 0..1 (Intoxication): the upper body sways from
+## the hips, feet planted. Shown from the next update.
+func set_sway(amount: float) -> void:
+	_sway_target = clampf(amount, 0.0, 1.0)
 
 
 ## Sets the upper-body pose (holding / using an item); FREE to let arms swing.
@@ -228,11 +244,18 @@ func _free_arm(side: String, swing: float) -> Array:
 func _apply_pose(leg: float) -> void:
 	_posed.clear()
 	var up := Vector3.UP
-	_turn("hips", Quaternion(up, -leg * 0.15))
-	_turn("spine", Quaternion(Vector3.RIGHT, -_lean * 0.5))
-	_turn("chest", Quaternion(Vector3.RIGHT, -_lean) * Quaternion(up, leg * 0.25))
-	_turn("neck", Quaternion(Vector3.RIGHT, look_pitch * 0.3 - _lean * 0.5))
-	_turn("head", Quaternion(Vector3.RIGHT, look_pitch * 0.7))
+	# Dizzy sway (body-space turns, so each bone's is the total up to it):
+	# growing up the back, the head half straightening itself.
+	var sway := Quaternion.IDENTITY
+	if _sway > 0.001:
+		var wave := Player.sway_at(_sway_time)
+		sway = Quaternion(Vector3.FORWARD, wave.x * deg_to_rad(sway_roll_degrees) * _sway) \
+				* Quaternion(Vector3.RIGHT, wave.y * deg_to_rad(sway_pitch_degrees) * _sway)
+	_turn("hips", Quaternion.IDENTITY.slerp(sway, 0.3) * Quaternion(up, -leg * 0.15))
+	_turn("spine", Quaternion.IDENTITY.slerp(sway, 0.65) * Quaternion(Vector3.RIGHT, -_lean * 0.5))
+	_turn("chest", sway * Quaternion(Vector3.RIGHT, -_lean) * Quaternion(up, leg * 0.25))
+	_turn("neck", Quaternion.IDENTITY.slerp(sway, 0.8) * Quaternion(Vector3.RIGHT, look_pitch * 0.3 - _lean * 0.5))
+	_turn("head", Quaternion.IDENTITY.slerp(sway, 0.5) * Quaternion(Vector3.RIGHT, look_pitch * 0.7))
 	for side in SIDES:
 		var upper: Quaternion = _arms[side][0]
 		_hang("upperarm." + side, upper)

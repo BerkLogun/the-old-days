@@ -48,6 +48,12 @@ extends CharacterBody3D
 @export var view_bob_amount := 0.03
 ## Camera bob cycles per metre walked (two steps per stride).
 @export var view_bob_per_meter := 1.1
+## How far the view sways when as dizzy as it gets (Intoxication): roll,
+## pitch and yaw in degrees, sideways in metres.
+@export var sway_roll_degrees := 4.5
+@export var sway_pitch_degrees := 1.6
+@export var sway_yaw_degrees := 2.2
+@export var sway_sideways := 0.05
 
 ## The character model's T-shirt material, tinted per player.
 const SHIRT_MATERIAL := "M_CharacterShirt"
@@ -127,6 +133,7 @@ var remote_sample_time := 0.0
 @onready var _name_plate: Label3D = $NamePlate
 @onready var _name_plate_offset: Vector3 = _name_plate.position
 @onready var _items: ItemHolder = $Items
+@onready var _intoxication: Intoxication = $Intoxication
 @onready var _input: PlayerInput = $PlayerInput
 
 
@@ -154,6 +161,8 @@ func _ready() -> void:
 		($CameraPivot/Camera3D/FirstPersonItems as FirstPersonItems).setup(_items)
 		get_controls().setup(_items, _input)
 		get_interactor().setup(self, _camera, _input)
+		_intoxication.set_local(true)
+		_intoxication.felt.connect(get_controls().notified.emit)
 		$ThirdPersonItems.queue_free()
 		_update_camera()
 		_world = get_tree().get_first_node_in_group(World.GROUP) as World
@@ -184,6 +193,8 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	if is_instance_valid(_world) and _world.get_local_player() == self:
 		_world.set_local_player(null)
+	if _is_local:
+		_set_screen_effects(0.0, 0.0)
 
 
 ## Gives this player to [param peer_id]: that machine moves it. Its items
@@ -240,6 +251,11 @@ func get_hand_position() -> Vector3:
 ## Always IDLE on a dedicated server, which doesn't animate.
 func get_animation_state() -> PlayerAnimator.State:
 	return _visual_root.state if _visual_root != null else PlayerAnimator.State.IDLE
+
+
+## How tipsy and light-headed this player is (null on a dedicated server).
+func get_intoxication() -> Intoxication:
+	return _intoxication
 
 
 ## True if this machine controls this player.
@@ -436,6 +452,7 @@ func _process(delta: float) -> void:
 			set_look(_yaw + look.x, _pitch + look.y)
 		_correction_offset *= exp(-CORRECTION_DECAY * delta)
 		_update_camera()
+		_set_screen_effects(_intoxication.dizziness(), _intoxication.head_rush())
 	else:
 		_update_remote(delta)
 
@@ -556,7 +573,34 @@ func _update_camera() -> void:
 	var bob := absf(sin(_bob_phase)) * view_bob_amount
 	var eye := get_global_transform_interpolated().origin + _correction_offset \
 			+ Vector3(0.0, eye_height + bob, 0.0)
-	_camera.global_transform = Transform3D(Basis.from_euler(Vector3(_pitch, _yaw, 0.0)), eye)
+	# Dizzy: the view sways (only the view; where you walk and look is untouched).
+	var sway := Vector4.ZERO
+	var dizzy := _intoxication.dizziness() if _intoxication != null else 0.0
+	if dizzy > 0.0:
+		sway = sway_at(Time.get_ticks_msec() / 1000.0) * dizzy
+		eye += Basis(Vector3.UP, _yaw) * Vector3(sway.w * sway_sideways, 0.0, 0.0)
+	_camera.global_transform = Transform3D(Basis.from_euler(Vector3(
+			_pitch + sway.y * deg_to_rad(sway_pitch_degrees),
+			_yaw + sway.z * deg_to_rad(sway_yaw_degrees),
+			sway.x * deg_to_rad(sway_roll_degrees))), eye)
+
+
+## The dizzy sway at [param time] seconds, each part -1..1: x roll, y pitch,
+## z yaw, w sideways. Slow, uneven waves (sums of sines that don't repeat
+## together), so it drifts rather than ticks.
+static func sway_at(time: float) -> Vector4:
+	return Vector4(
+		0.7 * sin(time * 0.83) + 0.3 * sin(time * 2.17 + 1.0),
+		0.6 * sin(time * 0.61 + 2.0) + 0.4 * sin(time * 1.73),
+		0.7 * sin(time * 0.47 + 0.5) + 0.3 * sin(time * 1.31 + 3.0),
+		0.8 * sin(time * 0.71 + 1.4) + 0.2 * sin(time * 1.9))
+
+
+## The retro screen pass's dizzy wobble and head-rush darkening (global
+## shader parameters, see shaders/retro_screen.gdshader).
+static func _set_screen_effects(dizziness: float, head_rush: float) -> void:
+	RenderingServer.global_shader_parameter_set(&"screen_dizziness", dizziness)
+	RenderingServer.global_shader_parameter_set(&"screen_head_rush", head_rush)
 
 
 func _update_remote(delta: float) -> void:
@@ -581,16 +625,18 @@ func _update_remote(delta: float) -> void:
 		# Smoothed, so frame-to-frame unevenness doesn't flicker the animation.
 		_remote_speed = lerpf(_remote_speed, moved / delta, clampf(10.0 * delta, 0.0, 1.0))
 	_last_remote_position = drawn
+	_visual_root.set_sway(_intoxication.dizziness())
 	_visual_root.update_locomotion(_remote_speed, on_floor, delta)
 
 
 ## Dedicated server: drops everything that only exists to be seen.
 func _strip_presentation() -> void:
-	for node: Node in [_visual_root, _name_plate, $ThirdPersonItems]:
+	for node: Node in [_visual_root, _name_plate, $ThirdPersonItems, _intoxication]:
 		remove_child(node)
 		node.free()
 	_visual_root = null
 	_name_plate = null
+	_intoxication = null
 
 
 ## The microphone icon, billboarded like the plate and drawn just right of

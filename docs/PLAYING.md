@@ -33,6 +33,7 @@ CONTROLS
   1             take out / put away your cigarette
   2             take out / put away your beer
   Left click    use it: light the cigarette, take a drag, open the can, take a sip
+                (hold it to keep smoking or drinking)
   G             drop what's in your hand (flick the cigarette away)
   E             pick up what you look at
   Esc           menu: mouse sensitivity, volume, resume, leave, quit
@@ -41,6 +42,12 @@ CONTROLS
 
 Everyone has one cigarette, a lighter and one beer. The bottom of the screen
 always shows what the keys do right now.
+
+Drink a lot and you get tipsy: after a can or so the view starts to sway and
+see double, and others see you sway on your feet. Chain-smoke and you get a
+short head rush (the edges of the screen go dark). Both wear off by
+themselves: the smoke within a minute, the beer over a few minutes. It is
+only how things look; walking works as always.
 
 
 PLAYING ON THE SERVER (easiest)
