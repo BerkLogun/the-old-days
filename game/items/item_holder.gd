@@ -64,6 +64,11 @@ var _restored := false
 
 ## Host only: when the current action finishes.
 var _busy_until_ms := 0
+## Host only: the current (or last) action's event and item, and when it
+## started, so a use may follow straight on (ItemDefinition.continue_after).
+var _current_event := &""
+var _current_item := &""
+var _event_started_ms := 0
 
 
 func _ready() -> void:
@@ -421,14 +426,28 @@ func _handle_request(sender: int, action: int, item_id: StringName) -> void:
 		return
 	if action < 0 or action >= Action.size():
 		return
-	if is_busy():
+	if is_busy() and not _follows_on(action):
 		return
 	if not check(action, item_id).is_empty():
 		return
 	var item := ItemCatalog.find(item_id) if action == Action.EQUIP else get_equipped()
 	var event := _apply(action as Action, item)
-	_busy_until_ms = Time.get_ticks_msec() + int(item.duration_of(event) * 1000.0)
+	var now := Time.get_ticks_msec()
+	_busy_until_ms = now + int(item.duration_of(event) * 1000.0)
+	_current_event = event
+	_current_item = item.id
+	_event_started_ms = now
 	_play.rpc(item.id, event)
+
+
+## True if [param action] may start while the current action still plays:
+## another use of the item in the hand, far enough into a sip or a drag
+## (ItemDefinition.continue_after) that the hand is still at the mouth.
+func _follows_on(action: int) -> bool:
+	if action != Action.USE or get_equipped_id() != _current_item:
+		return false
+	var after := get_equipped().continue_after(_current_event)
+	return after >= 0.0 and Time.get_ticks_msec() >= _event_started_ms + int(after * 1000.0)
 
 
 ## Changes the state for an accepted action and returns what happened.

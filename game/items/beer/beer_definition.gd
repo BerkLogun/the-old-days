@@ -10,6 +10,9 @@ const SIP := &"sip"
 @export var sips := 6
 @export var open_time := 0.9
 @export var sip_time := 2.2
+## The next sip may follow this long into a sip, while the can is still at
+## the lips (BeerCanModel lowers it at SIP_LOWER_AT).
+@export var sip_continue_at := 1.2
 ## Alcohol in one sip (Intoxication units; a can is 6 sips).
 @export var alcohol_per_sip := 1.0
 
@@ -38,6 +41,10 @@ func use_verb(state: Dictionary) -> String:
 
 func intake(event: StringName) -> Dictionary:
 	return {Intoxication.ALCOHOL: alcohol_per_sip} if event == SIP else {}
+
+
+func continue_after(event: StringName) -> float:
+	return sip_continue_at if event == SIP else -1.0
 
 
 func duration_of(event: StringName) -> float:

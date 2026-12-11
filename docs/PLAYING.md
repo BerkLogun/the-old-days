@@ -33,7 +33,7 @@ CONTROLS
   1             take out / put away your cigarette
   2             take out / put away your beer
   Left click    use it: light the cigarette, take a drag, open the can, take a sip
-                (hold it to keep smoking or drinking)
+                (hold it to keep smoking or drinking: it stays at your lips)
   G             drop what's in your hand (flick the cigarette away)
   E             pick up what you look at
   Esc           menu: mouse sensitivity, volume, resume, leave, quit

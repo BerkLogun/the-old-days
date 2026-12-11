@@ -21,8 +21,10 @@ const CATCHES_AT := 1.15
 const LIGHTER_OFF_AT := 1.45
 const DRAG_GLOW_AT := 0.5
 const DRAG_GLOW_TIME := 0.8
-const DRAG_LOWER_AT := 1.35
-const EXHALE_AT := 1.7
+## Lowered after the next drag could follow on (CigaretteDefinition
+## drag_continue_at), so a held drag keeps the cigarette at the lips.
+const DRAG_LOWER_AT := 1.6
+const EXHALE_AT := 1.95
 
 ## First person: in the right hand, angled a little inwards.
 const FP_IN_HAND := Vector3(-0.034, 0.012, -0.03)
@@ -76,7 +78,8 @@ func play(event: StringName, hands: HeldItemPresenter) -> void:
 			hands.at(LIGHTER_OFF_AT, lighter.set_flame.bind(false))
 		CigaretteDefinition.DRAG:
 			hands.pose(&"mouth")
-			hands.at(DRAG_GLOW_AT, flare.bind(DRAG_GLOW_TIME))
+			# Drawing on it still: the ember keeps glowing.
+			hands.at(0.0 if hands.continuing else DRAG_GLOW_AT, flare.bind(DRAG_GLOW_TIME))
 			hands.at(DRAG_LOWER_AT, hands.pose.bind(&"hold"))
 			hands.at(EXHALE_AT, hands.spawn_at_mouth.bind(EXHALE_SCENE))
 

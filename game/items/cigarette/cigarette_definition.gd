@@ -13,6 +13,9 @@ const DRAG := &"drag"
 @export var lighter_id := &"lighter"
 @export var light_time := 1.8
 @export var drag_time := 2.6
+## The next drag may follow this long into a drag, while the cigarette is
+## still at the lips (CigaretteModel lowers it at DRAG_LOWER_AT).
+@export var drag_continue_at := 1.1
 ## Nicotine in one drag (Intoxication units; a cigarette is 10 drags).
 @export var nicotine_per_drag := 1.0
 
@@ -58,6 +61,10 @@ func drop_verb(state: Dictionary) -> String:
 
 func intake(event: StringName) -> Dictionary:
 	return {Intoxication.NICOTINE: nicotine_per_drag} if event == DRAG else {}
+
+
+func continue_after(event: StringName) -> float:
+	return drag_continue_at if event == DRAG else -1.0
 
 
 func duration_of(event: StringName) -> float:

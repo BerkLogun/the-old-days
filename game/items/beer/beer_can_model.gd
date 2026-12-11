@@ -6,6 +6,8 @@ extends ItemModel
 ##
 ## Plays opening (the other hand flips the tab) and sips (tipped to the mouth).
 
+## Lowered after the next sip could follow on (BeerDefinition
+## sip_continue_at), so a held sip keeps the can at the lips.
 const SIP_LOWER_AT := 1.7
 
 ## First person: in the right hand, turned so the label faces you.
