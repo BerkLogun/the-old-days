@@ -72,6 +72,16 @@ validate_windows_exe() { # .exe path
 	[ "$(head -c 2 "$1")" = "MZ" ] || die "$1 does not start with MZ"
 }
 
+# What the launcher's LinuxAdapter checks: a 64-bit little-endian x86_64 ELF
+# executable (header bytes 0-5 and the e_machine field at 18).
+validate_linux_exe() { # executable path
+	[ -s "$1" ] || die "$1 is missing or empty"
+	[ "$(head -c 6 "$1" | od -An -tx1 | tr -d ' \n')" = "7f454c460201" ] ||
+		die "$1 is not a 64-bit little-endian ELF file"
+	[ "$(dd if="$1" bs=1 skip=18 count=2 2>/dev/null | od -An -tx1 | tr -d ' \n')" = "3e00" ] ||
+		die "$1 is not built for x86_64"
+}
+
 # Zips a .app so the zip root is the bundle, keeping permissions and
 # symlinks but without ._ AppleDouble entries (extended attributes), then
 # extracts it the way the launcher does and validates the copy.

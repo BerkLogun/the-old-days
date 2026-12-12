@@ -84,6 +84,12 @@ func _ready() -> void:
 	windows.zip_for = _windows_zip
 	windows.corrupt = func(version_dir: String) -> void:
 		_write(version_dir.path_join(LauncherConfig.WINDOWS_EXE_NAME), "not an exe".to_utf8_buffer())
+	var linux := Kit.new()
+	linux.name = "linux"
+	linux.make_adapter = func() -> InstallAdapter: return LinuxAdapter.new()
+	linux.zip_for = _linux_zip
+	linux.corrupt = func(version_dir: String) -> void:
+		_write(version_dir.path_join(LauncherConfig.LINUX_EXE_NAME), "MZ not an ELF".to_utf8_buffer())
 	var macos := Kit.new()
 	macos.name = "macos"
 	macos.make_adapter = func() -> InstallAdapter: return MacosAdapter.new()
@@ -93,12 +99,12 @@ func _ready() -> void:
 		_write(version_dir.path_join("TheOldDays.app/Contents/Resources/data.txt"), "tampered".to_utf8_buffer())
 	macos.launchable = true
 	_mac_ready = OS.get_name() == "macOS" and not _mac_zip("0.5.0", "arm64", []).is_empty()
-	var kits: Array[Kit] = [windows]
+	var kits: Array[Kit] = [windows, linux]
 	if _mac_ready:
 		kits.append(macos)
 
 	var sections: Array[Callable] = [
-		_test_helpers, _test_zip_checks, _test_windows_adapter, _test_macos_adapter,
+		_test_helpers, _test_zip_checks, _test_windows_adapter, _test_linux_adapter, _test_macos_adapter,
 		_test_prepare_and_disk_space, _test_state_files.bind(windows), _test_delete_safety,
 	]
 	for kit in kits:
@@ -204,8 +210,28 @@ func _test_helpers() -> void:
 			and not Installer.tasklist_shows_game("\"notepad.exe\",\"4242\",\"Console\",\"1\",\"9,000 K\"\r\n", 4242)
 			and not Installer.tasklist_shows_game("INFO: No tasks are running which match the specified criteria.\r\n", 4242),
 			"tasklist output: another pid, another program (reused pid) and \"no tasks\" are not the game")
-	check(Installer.default_adapter() is MacosAdapter if OS.get_name() == "macOS" else Installer.default_adapter() is WindowsAdapter,
+	var expected_adapter: Script = {"macOS": MacosAdapter, "Linux": LinuxAdapter}.get(OS.get_name(), WindowsAdapter)
+	check(Installer.default_adapter().get_script() == expected_adapter,
 			"default_adapter() matches this OS (%s)" % OS.get_name())
+
+	dir = _work.path_join("elf")
+	DirAccess.make_dir_recursive_absolute(dir)
+	var elf_header := func(elf_class: int, endian: int, machine: int) -> PackedByteArray:
+		var bytes := PackedByteArray([0x7F, 0x45, 0x4C, 0x46, elf_class, endian])
+		bytes.resize(20)
+		bytes.encode_u16(18, machine)
+		return bytes
+	_write(dir.path_join("x86_64"), elf_header.call(2, 1, 0x3E))
+	_write(dir.path_join("arm64"), elf_header.call(2, 1, 0xB7))
+	_write(dir.path_join("32bit"), elf_header.call(1, 1, 0x03))
+	_write(dir.path_join("short"), PackedByteArray([0x7F, 0x45, 0x4C, 0x46]))
+	check(LinuxAdapter.check_elf(dir.path_join("x86_64")).is_empty(), "ELF header: 64-bit x86_64 accepted")
+	check(LinuxAdapter.check_elf(dir.path_join("arm64")).contains("not x86_64"), "ELF header: arm64 refused by name")
+	check(LinuxAdapter.check_elf(dir.path_join("32bit")).contains("64-bit")
+			and not LinuxAdapter.check_elf(dir.path_join("short")).is_empty()
+			and not LinuxAdapter.check_elf(_work.path_join("macho/script")).is_empty()
+			and not LinuxAdapter.check_elf(dir.path_join("missing")).is_empty(),
+			"ELF header: 32-bit, a 4-byte file, a script and a missing file are refused")
 
 
 func _test_zip_checks() -> void:
@@ -223,8 +249,8 @@ func _test_zip_checks() -> void:
 		"a name that differs between local header and directory": [
 			{"name": "TheOldDays.app/fine.txt", "local_name": "../../evil_local.txt", "data": "evil".to_utf8_buffer()}],
 	}
-	for adapter: InstallAdapter in [WindowsAdapter.new(), MacosAdapter.new()]:
-		var label := "windows" if adapter is WindowsAdapter else "macos"
+	for adapter: InstallAdapter in [WindowsAdapter.new(), LinuxAdapter.new(), MacosAdapter.new()]:
+		var label := "windows" if adapter is WindowsAdapter else "linux" if adapter is LinuxAdapter else "macos"
 		if adapter is MacosAdapter and OS.get_name() != "macOS":
 			skip("macos adapter archive checks: need macOS (ditto)")
 			continue
@@ -258,6 +284,8 @@ func _test_zip_checks() -> void:
 	_raw_zip(link_zip, [ok_entry, {"name": "TheOldDays.app/link", "data": "ok.txt".to_utf8_buffer(), "mode": SYMLINK_MODE}])
 	check(WindowsAdapter.new().extract(link_zip, dir.path_join("dest_link_windows")).contains("symbolic link"),
 			"windows: any symlink entry is refused")
+	check(LinuxAdapter.new().extract(link_zip, dir.path_join("dest_link_linux")).contains("symbolic link"),
+			"linux: any symlink entry is refused")
 	if OS.get_name() == "macOS":
 		for target: String in ["/etc/hosts", "../../outside"]:
 			var zip := dir.path_join("link_%d.zip" % target.hash())
@@ -318,6 +346,30 @@ func _test_windows_adapter() -> void:
 	var sub := _work.path_join("windows_adapter/sub")
 	check(adapter.extract(no_exe, sub).is_empty() and adapter.validate(sub, "0.6.0").contains("missing"),
 			"an exe that is not at the top of the package does not count")
+
+
+func _test_linux_adapter() -> void:
+	section("LinuxAdapter (extraction and validation run here; nothing was started)")
+	var adapter := LinuxAdapter.new()
+	var dest := _work.path_join("linux_adapter/0.6.0")
+	var error := adapter.extract(_linux_zip("0.6.0"), dest)
+	var exe := dest.path_join(LauncherConfig.LINUX_EXE_NAME)
+	check(error.is_empty(), "a fabricated Linux package extracts", error)
+	check(FileAccess.get_file_as_string(dest.path_join("libtwovoip.linux.template_release.x86_64.so")) == "voice library"
+			and FileAccess.get_file_as_bytes(dest.path_join("data/pack.bin")).size() == 70000,
+			"the executable's side files are there with their content")
+	check(FileAccess.get_unix_permissions(exe) & 0b111_111_111 == 0b111_101_101,
+			"the executable is made executable (ZIPReader drops permissions)", "mode %d" % FileAccess.get_unix_permissions(exe))
+	check(adapter.validate(dest, "0.6.0").is_empty(), "the extracted install validates", adapter.validate(dest, "0.6.0"))
+	check(adapter.executable_path(dest) == exe, "executable_path is <version dir>/TheOldDays.x86_64")
+	check(not adapter.extract(_linux_zip("0.6.0"), dest).is_empty(), "extracting into a non-empty directory is refused")
+	FileAccess.set_unix_permissions(exe, 0b110_100_100)
+	check(adapter.validate(dest, "0.6.0").contains("execute permission"), "an executable without the execute bit is refused")
+	FileAccess.set_unix_permissions(exe, 0b111_101_101)
+	_write(exe, "MZ not an ELF".to_utf8_buffer())
+	check(adapter.validate(dest, "0.6.0").contains("not an ELF"), "a file that is not ELF is refused")
+	DirAccess.remove_absolute(exe)
+	check(adapter.validate(dest, "0.6.0").contains("missing"), "a missing executable is refused")
 
 
 func _test_macos_adapter() -> void:
@@ -1067,6 +1119,32 @@ func _quarantine(path: String) -> String:
 
 ## A Windows package as the release tooling would make it: the exe at the
 ## top, nested data, an empty directory.
+## A Linux package: a 64-bit x86_64 ELF header (the rest is filler; nothing
+## starts it), the voice library beside it, and nested data.
+func _linux_zip(version: String) -> String:
+	var path := _work.path_join("fixtures/TheOldDays-%s-linux-x86_64.zip" % version)
+	if _zips.has(path):
+		return path
+	var exe := PackedByteArray([0x7F, 0x45, 0x4C, 0x46, 2, 1, 1])
+	exe.resize(64)
+	exe.encode_u16(18, 0x3E)
+	exe.append_array(("fake executable for version %s" % version).to_utf8_buffer())
+	var packer := ZIPPacker.new()
+	packer.open(path)
+	packer.start_file(LauncherConfig.LINUX_EXE_NAME)
+	packer.write_file(exe)
+	packer.close_file()
+	packer.start_file("libtwovoip.linux.template_release.x86_64.so")
+	packer.write_file("voice library".to_utf8_buffer())
+	packer.close_file()
+	packer.start_file("data/pack.bin")
+	packer.write_file(_filled(70000))
+	packer.close_file()
+	packer.close()
+	_zips[path] = true
+	return path
+
+
 func _windows_zip(version: String) -> String:
 	var path := _work.path_join("fixtures/TheOldDays-%s-windows-x86_64.zip" % version)
 	if _zips.has(path):

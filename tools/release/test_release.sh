@@ -44,7 +44,7 @@ make_release() { # dir, version, seed, extra make_manifest arguments...
 	local dir="$1/stable" version="$2" seed="$3"
 	shift 3
 	mkdir -p "$dir/packages"
-	for key in windows-x86_64 macos-arm64; do
+	for key in windows-x86_64 macos-arm64 linux-x86_64; do
 		{ echo "fake $key $version $seed"; head -c 3000 /dev/zero; } >"$dir/packages/TheOldDays-$version-$key.zip"
 	done
 	"$TOOLS/make_manifest.sh" --dir "$dir" --version "$version" --protocol 7 "$@"
@@ -78,7 +78,7 @@ assert m == {"schema_version": 1, "game_id": "the-old-days", "channel": "stable"
 		"release_notes": os.environ["NOTES"], "mandatory": True, "min_launcher_version": "1.0.0",
 		"min_game_version": "9.0.0", "network_protocol_version": 7,
 		"launcher_url": "https://example.invalid/launcher"}, m
-assert sorted(p) == ["macos-arm64", "windows-x86_64"], p
+assert sorted(p) == ["linux-x86_64", "macos-arm64", "windows-x86_64"], p
 w = p["windows-x86_64"]
 assert (w["platform"], w["arch"], w["url"]) == ("windows", "x86_64", "packages/TheOldDays-9.9.9-windows-x86_64.zip"), w
 assert w["size"] == os.path.getsize(os.path.join(os.path.dirname(sys.argv[1]), w["url"])), w
@@ -126,7 +126,7 @@ d=$(copy); edit_manifest "$d" 'm["schema_version"] = 2'
 expect_fail "schema_version 2" "schema_version must be 1" verify "$d"
 d=$(copy); edit_manifest "$d" 'm["mandatory"] = "no"'
 expect_fail "wrong type" "mandatory must be bool" verify "$d"
-d=$(copy); edit_manifest "$d" 'm["packages"]["linux-x86_64"] = m["packages"].pop("macos-arm64")'
+d=$(copy); edit_manifest "$d" 'm["packages"]["linux-arm64"] = m["packages"].pop("macos-arm64")'
 expect_fail "unknown platform key" "unknown platform key" verify "$d"
 d=$(copy); edit_manifest "$d" 'm["packages"]["macos-arm64"]["sha256"] = "ABC"'
 expect_fail "sha256 in the wrong format" "sha256 must be 64 lowercase hex" verify "$d"
@@ -146,7 +146,7 @@ expect_fail "a release that does not verify is not published" "nothing was publi
 pass "and it left the target empty"
 expect_ok "first publish" "$TOOLS/publish.sh" --local "$SRV" "$GOOD"
 diff -r "$GOOD" "$SRV/stable" >"$TMP/out" 2>&1 || fail "published tree differs from the release"
-[ "$(cd "$SRV" && find . -type f | sort | tr '\n' ' ')" = "./stable/manifest.json ./stable/manifest.json.sig ./stable/packages/TheOldDays-9.9.9-macos-arm64.zip ./stable/packages/TheOldDays-9.9.9-windows-x86_64.zip " ] ||
+[ "$(cd "$SRV" && find . -type f | sort | tr '\n' ' ')" = "./stable/manifest.json ./stable/manifest.json.sig ./stable/packages/TheOldDays-9.9.9-linux-x86_64.zip ./stable/packages/TheOldDays-9.9.9-macos-arm64.zip ./stable/packages/TheOldDays-9.9.9-windows-x86_64.zip " ] ||
 	fail "unexpected files in the target (temporary files left?)"
 pass "published tree equals the release, no temporary files"
 expect_ok "the published tree verifies" verify "$SRV/stable"
@@ -212,7 +212,7 @@ line() { grep -n -- "$1" "$LOG" | "${2:-head}" -1 | cut -d: -f1; }
 grep -q 'mv [^&]*manifest.json.sig.new [^&]*manifest.json.sig && mv [^&]*manifest.json.new [^&]*manifest.json$' "$LOG" ||
 	fail "signature and manifest are not renamed in one command, signature first"
 [ "$(line 'ssh .*mv .*manifest.json.new')" -lt "$(line 'curl ')" ] || fail "read back before the manifest was renamed"
-[ "$(grep -c '^curl ' "$LOG")" = 4 ] || fail "expected 4 read-back requests (manifest, signature, 2 packages)"
+[ "$(grep -c '^curl ' "$LOG")" = 5 ] || fail "expected 5 read-back requests (manifest, signature, 3 packages)"
 pass "order: packages, then signature + manifest renamed together, then read back"
 expect_fail "over SSH too, a published package cannot be replaced" "packages are immutable" remote_publish "$TMP/other/stable"
 expect_fail "a plain http update URL is refused" "is not https://" \

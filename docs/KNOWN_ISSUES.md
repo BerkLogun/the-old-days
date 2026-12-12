@@ -23,13 +23,14 @@ will be dealt with, or why it is accepted.
   second): 7.4 KB/s at 4 players, 311 KB/s at 32 (measured on the VPS, Phase
   8). Fine for one street; a bigger world would send only nearby players
   (`MovementReplicator._recipients`).
-- **A release-build server logs "Attempt to disconnect a nonexistent
+- **A Linux release build logs "Attempt to disconnect a nonexistent
   connection" when it stops** (one line per node the multiplayer API had
-  cached, `Signal: 'tree_exited', callable: ''`). Godot 4.7.2's release
-  template only; the debug template and the editor are silent. It comes after
-  the players have been told and the session is closed, and the exit code is
-  0; harmless. `tests/run_container_test.sh` lets exactly this line through
-  after "leaving the session" and fails on anything else.
+  cached, `Signal: 'tree_exited', callable: ''`). Godot 4.7.2's Linux release
+  template only: the dedicated server, and since 0.12.0 the Linux x86_64
+  client too; the debug template, the editor and the macOS release build are
+  silent. It comes after the session is closed, and the exit code is 0;
+  harmless. `tests/run_container_test.sh` and `tests/run_linux_test.sh` let
+  exactly this line through and fail on anything else.
 
 - **On a very poor connection others can pause and catch up.** Around 330 ms
   round trip with 5 % loss, a lost snapshot followed by a late one leaves a

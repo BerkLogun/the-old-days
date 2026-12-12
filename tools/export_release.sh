@@ -5,10 +5,12 @@
 #
 #   tools/export_release.sh            Windows (x86_64)
 #   tools/export_release.sh --macos    Windows and macOS (Apple Silicon only)
+#   tools/export_release.sh --linux    Windows and Linux (x86_64); combine with --macos
 #
 # Output in build/:
 #   TheOldDays-<version>-windows-x86_64.zip   TheOldDays.exe (+ dll) + "How to play.txt"
 #   TheOldDays-<version>-macos.zip            TheOldDays.app (arm64) + "How to play.txt"
+#   TheOldDays-<version>-linux-x86_64.tar.gz  TheOldDays.x86_64 (+ voice .so) + "How to play.txt"
 # Needs the Godot 4.7.2 export templates (Editor > Manage Export Templates).
 # Set GODOT to use another Godot binary.
 set -eu
@@ -36,7 +38,16 @@ rm -f "build/TheOldDays-$VERSION-windows-x86_64.zip"
 (cd build/windows && zip -q -r "../TheOldDays-$VERSION-windows-x86_64.zip" .)
 echo "  build/TheOldDays-$VERSION-windows-x86_64.zip"
 
-if [ "${1:-}" = "--macos" ]; then
+MACOS=false LINUX=false
+for arg in "$@"; do
+	case "$arg" in
+	--macos) MACOS=true ;;
+	--linux) LINUX=true ;;
+	*) echo "Unknown argument: $arg"; exit 1 ;;
+	esac
+done
+
+if $MACOS; then
 	echo "Exporting macOS ($VERSION)..."
 	tools/release/make_macos_template.sh   # the preset's arm64-only template
 	export_preset "macOS" build/macos/TheOldDays.app
@@ -45,4 +56,15 @@ if [ "${1:-}" = "--macos" ]; then
 	# ditto keeps the app's signature and permissions intact.
 	(cd build/macos && ditto -c -k --sequesterRsrc . "../TheOldDays-$VERSION-macos.zip")
 	echo "  build/TheOldDays-$VERSION-macos.zip"
+fi
+
+if $LINUX; then
+	echo "Exporting Linux ($VERSION)..."
+	export_preset "Linux" build/linux/TheOldDays.x86_64
+	cp docs/PLAYING.md "build/linux/How to play.txt"
+	rm -f "build/TheOldDays-$VERSION-linux-x86_64.tar.gz"
+	# tar keeps the execute bit, which most zip tools on Linux drop.
+	chmod 755 build/linux/TheOldDays.x86_64
+	COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -czf "build/TheOldDays-$VERSION-linux-x86_64.tar.gz" -C build/linux .
+	echo "  build/TheOldDays-$VERSION-linux-x86_64.tar.gz"
 fi

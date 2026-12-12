@@ -7,7 +7,7 @@ config_version=5
 
 config/name="The Old Days Launcher"
 config/description="Installs, updates and starts The Old Days."
-config/version="1.0.1"
+config/version="1.1.0"
 run/main_scene="res://ui/launcher.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://icon.svg"

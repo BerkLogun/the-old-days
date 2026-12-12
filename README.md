@@ -190,6 +190,10 @@ tests/soak_server.sh 30 remote
 # The server's container image as the VPS runs it: players join, docker stop closes cleanly
 tools/build_server_image.sh && tests/run_container_test.sh
 
+# The Linux x86_64 client in an x86_64 container: the launcher installs the real
+# package from a local update server, the game joins a server on this Mac (slow: emulated)
+tests/run_linux_test.sh
+
 # Screenshots of the item animations, first and third person (opens a window)
 /Applications/Godot.app/Contents/MacOS/Godot --always-on-top --path . res://tests/item_shots.tscn -- --out=/tmp/shots
 
@@ -217,6 +221,7 @@ and `tools/release/`. The scripts below make plain zips to hand over by hand.
 ```bash
 tools/export_release.sh           # build/TheOldDays-<version>-windows-x86_64.zip
 tools/export_release.sh --macos   # also build/TheOldDays-<version>-macos.zip (Apple Silicon)
+tools/export_release.sh --linux   # also build/TheOldDays-<version>-linux-x86_64.tar.gz
 tools/export_server.sh            # build/server/olddays-server.arm64 (Linux ARM64 dedicated server)
 ```
 

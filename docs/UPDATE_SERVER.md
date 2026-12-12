@@ -21,8 +21,10 @@ VPS. Releases so far:
 | 2026-12-11 | 0.10.0 | 1.0.1 | hold the mouse button to keep smoking/drinking; drinking and chain-smoking make you tipsy / give a head rush (cosmetic); protocol still 3, the game server was not redeployed |
 | 2026-12-11 | 0.11.0 | 1.0.1 | holding keeps the can or cigarette at the lips (sip after sip, one long drag); protocol still 3, the game server was redeployed with it (`0.11.0-3819acf`) because the host now accepts a follow-on use |
 | 2026-12-11 | 0.12.0 | 1.0.1 | drunk with no ceiling (stronger, absurd screen effects), drunk players stagger and everyone sees it, smoke follows the mouth and grows with long drags; protocol still 3, the game server was not redeployed |
+| 2026-12-12 | 0.12.1 | 1.0.1 | first Linux x86_64 build (needs launcher 1.1.0, the first Linux launcher); nothing changed for Windows and macOS players; protocol still 3, the game server was not redeployed |
 
-The launchers are attached to the GitHub release `v0.6.0` (now 1.0.1). The
+The launchers are attached to the GitHub release `v0.6.0` (Windows and macOS
+1.0.1, Linux 1.1.0; 1.1.0 only adds Linux, so the others were not replaced). The
 dedicated server runs image `0.11.0-3819acf` (protocol 3): 0.7.0 and older
 clients are told to update when they try to join it. 0.8.0 is not marked
 mandatory, so an older install can still start and host its own game.
@@ -186,7 +188,7 @@ Redeploying or updating the image does not touch the data directory.
 
 ## Release workflow
 
-On the release Mac (Apple Silicon), for both platforms. The steps are the
+On the release Mac (Apple Silicon), for all three platforms. The steps are the
 spec's order: export, package, SHA-256, signed metadata, verify, upload
 packages, publish the manifest last.
 
@@ -199,7 +201,7 @@ trusts that one key.
 #    release) and commit. If netcode changed, PROTOCOL_VERSION in
 #    game/network/network.gd changed too.
 
-# 1. Export, validate and package both platforms.
+# 1. Export, validate and package every platform.
 tools/release/build.sh
 
 # 2. SHA-256, sizes, signatures, manifest. Runs step 3 itself at the end.
@@ -237,6 +239,14 @@ What each step does:
     root is `TheOldDays.app/`, permissions are kept and there are no `._`
     entries; the zip is then extracted with `ditto -x -k` and the copy is
     validated again.
+  - **Linux x86_64:** `TheOldDays.x86_64` (the pck is embedded) and the
+    voice library `libtwovoip.linux.template_release.x86_64.so` beside it.
+    Checked: a 64-bit little-endian x86_64 ELF file, and the library is
+    there. Zipped with both at the root. The launcher unzips it with
+    ZIPReader (no permissions) and sets the executable's mode to 755 itself.
+    `tests/run_linux_test.sh` installs it with a Linux launcher in an x86_64
+    Docker container and has it join a server; a real desktop (window,
+    sound, microphone) still needs a try on a Linux PC.
   - Result: `build/release/<version>/publish/stable/packages/TheOldDays-<version>-<platform>.zip`.
     No "How to play.txt" in these (that is `tools/export_release.sh`, the
     by-hand zips). `tools/release/build.sh macos-arm64` builds one platform;
@@ -274,9 +284,12 @@ Players get the launcher once, by hand (it does not update itself):
 tools/release/build_launcher.sh
 ```
 
-exports `launcher/` for both platforms into `build/launcher/` and zips them
+exports `launcher/` for every platform into `build/launcher/` and packs them
 (`TheOldDaysLauncher-<version>-windows-x86_64.zip`,
-`TheOldDaysLauncher-<version>-macos-arm64.zip`, the macOS one with ditto). It
+`TheOldDaysLauncher-<version>-macos-arm64.zip`, the macOS one with ditto,
+and `TheOldDaysLauncher-<version>-linux-x86_64.tar.gz`, a tarball so the
+executable keeps its execute bit). The Linux launcher installs the game in
+`$XDG_DATA_HOME/TheOldDays` (default `~/.local/share/TheOldDays`). It
 keeps the launcher's macOS preset version equal to `launcher/project.godot`,
 and refuses to build if `UPDATE_BASE_URL` is not `https://` or if the public
 key in `launcher/core/release_key.gd` does not belong to the signing key.
