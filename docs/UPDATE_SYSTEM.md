@@ -14,7 +14,7 @@ No database, no service: the update server is static files over HTTPS.
 | --- | --- |
 | Game id | `the-old-days` |
 | Channels | `stable` (active); `beta`, `dev` (reserved, not published) |
-| Platform keys | `windows-x86_64`, `macos-arm64` |
+| Platform keys | `windows-x86_64`, `macos-arm64`, `linux-x86_64` (from launcher 1.1.0) |
 | Game version | semver `MAJOR.MINOR.PATCH`, `config/version` in `project.godot` |
 | Network protocol version | integer, `Network.PROTOCOL_VERSION` in the game; independent of the game version |
 | Launcher version | semver, `config/version` in `launcher/project.godot` |
@@ -30,6 +30,7 @@ and is rejected (no pre-release tags yet).
 <base>/stable/manifest.json.sig
 <base>/stable/packages/TheOldDays-<version>-windows-x86_64.zip
 <base>/stable/packages/TheOldDays-<version>-macos-arm64.zip
+<base>/stable/packages/TheOldDays-<version>-linux-x86_64.zip
 ```
 
 `<base>` is `UPDATE_BASE_URL` in `launcher/core/config.gd`. Release builds of
@@ -82,7 +83,8 @@ signature are served with `no-cache`.
 - `network_protocol_version` is informational for the launcher (shown in the
   release details); the game server enforces it.
 - A manifest may carry one platform only. A launcher whose platform key is
-  missing reports "no build for this platform".
+  missing reports "no build for this platform". Launchers only read their own
+  key, so adding `linux-x86_64` changes nothing for Windows and macOS players.
 - Unknown fields are ignored. A `schema_version` other than 1 is rejected
   with "launcher too old for this update service".
 - Size limit: the launcher refuses a manifest over 1 MiB and a package whose
@@ -224,7 +226,7 @@ Rules:
 
 ## Extraction and validation
 
-Both platforms reject any entry whose path is absolute, contains `..`, a
+All platforms reject any entry whose path is absolute, contains `..`, a
 drive letter or a backslash escape, or resolves outside the staging dir; and
 abort when the extracted total exceeds `MAX_EXTRACTED_BYTES` (4 GiB).
 

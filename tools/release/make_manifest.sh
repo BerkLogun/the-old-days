@@ -61,7 +61,7 @@ KEY=$(signing_key)
 # One tab-separated line per package: key, platform, arch, url, size, sha256,
 # signature. The signature is over the contract's canonical text.
 ENTRIES=""
-for key in windows-x86_64 macos-arm64; do
+for key in windows-x86_64 macos-arm64 linux-x86_64; do
 	url="packages/TheOldDays-$VERSION-$key.zip"
 	[ -f "$DIR/$url" ] || continue
 	size=$(size_of "$DIR/$url")

@@ -186,7 +186,7 @@ Redeploying or updating the image does not touch the data directory.
 
 ## Release workflow
 
-On the release Mac (Apple Silicon), for both platforms. The steps are the
+On the release Mac (Apple Silicon), for all three platforms. The steps are the
 spec's order: export, package, SHA-256, signed metadata, verify, upload
 packages, publish the manifest last.
 
@@ -199,7 +199,7 @@ trusts that one key.
 #    release) and commit. If netcode changed, PROTOCOL_VERSION in
 #    game/network/network.gd changed too.
 
-# 1. Export, validate and package both platforms.
+# 1. Export, validate and package every platform.
 tools/release/build.sh
 
 # 2. SHA-256, sizes, signatures, manifest. Runs step 3 itself at the end.
@@ -237,6 +237,14 @@ What each step does:
     root is `TheOldDays.app/`, permissions are kept and there are no `._`
     entries; the zip is then extracted with `ditto -x -k` and the copy is
     validated again.
+  - **Linux x86_64:** `TheOldDays.x86_64` (the pck is embedded) and the
+    voice library `libtwovoip.linux.template_release.x86_64.so` beside it.
+    Checked: a 64-bit little-endian x86_64 ELF file, and the library is
+    there. Zipped with both at the root. The launcher unzips it with
+    ZIPReader (no permissions) and sets the executable's mode to 755 itself.
+    `tests/run_linux_test.sh` installs it with a Linux launcher in an x86_64
+    Docker container and has it join a server; a real desktop (window,
+    sound, microphone) still needs a try on a Linux PC.
   - Result: `build/release/<version>/publish/stable/packages/TheOldDays-<version>-<platform>.zip`.
     No "How to play.txt" in these (that is `tools/export_release.sh`, the
     by-hand zips). `tools/release/build.sh macos-arm64` builds one platform;
@@ -274,9 +282,12 @@ Players get the launcher once, by hand (it does not update itself):
 tools/release/build_launcher.sh
 ```
 
-exports `launcher/` for both platforms into `build/launcher/` and zips them
+exports `launcher/` for every platform into `build/launcher/` and packs them
 (`TheOldDaysLauncher-<version>-windows-x86_64.zip`,
-`TheOldDaysLauncher-<version>-macos-arm64.zip`, the macOS one with ditto). It
+`TheOldDaysLauncher-<version>-macos-arm64.zip`, the macOS one with ditto,
+and `TheOldDaysLauncher-<version>-linux-x86_64.tar.gz`, a tarball so the
+executable keeps its execute bit). The Linux launcher installs the game in
+`$XDG_DATA_HOME/TheOldDays` (default `~/.local/share/TheOldDays`). It
 keeps the launcher's macOS preset version equal to `launcher/project.godot`,
 and refuses to build if `UPDATE_BASE_URL` is not `https://` or if the public
 key in `launcher/core/release_key.gd` does not belong to the signing key.

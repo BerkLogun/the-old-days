@@ -258,6 +258,11 @@ every profile. Proximity: the engine gain on a listener was 0.566 at 3 m,
 - **macOS client**: universal framework (ad-hoc signed; the export re-signs
   it). The macOS preset now requests the microphone entitlement and has a
   usage description; macOS asks the player once.
+- **Linux x86_64 client**: `libtwovoip.linux.template_{debug,release}.x86_64.so`
+  from the same TwoVoIP v7.0.2 release (its Windows DLLs are byte-identical
+  to the vendored ones), copied next to `TheOldDays.x86_64` by the export.
+  Loads in an x86_64 Ubuntu 24.04 container (`tests/run_linux_test.sh`); a
+  real microphone and speakers were not tried.
 - **Linux ARM64 dedicated server**: unchanged dependencies; the export
   excludes `addons/twovoip/*` (checked: no addon files or `extension_list.cfg`
   in the PCK) and runs in Docker with no GDExtension messages. Only the new

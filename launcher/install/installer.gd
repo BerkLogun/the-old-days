@@ -97,8 +97,11 @@ var _sha256_pattern := RegEx.create_from_string("^[0-9a-f]{64}$")
 ## Windows one (pure Godot code), but LauncherConfig.platform_key() is "" there
 ## and the launcher never gets as far as installing.
 static func default_adapter() -> InstallAdapter:
-	if OS.get_name() == "macOS":
-		return MacosAdapter.new()
+	match OS.get_name():
+		"macOS":
+			return MacosAdapter.new()
+		"Linux":
+			return LinuxAdapter.new()
 	return WindowsAdapter.new()
 
 
@@ -172,6 +175,9 @@ func _is_pid_alive(pid: String) -> bool:
 	if OS.get_name() == "Windows":
 		return OS.execute("tasklist", ["/FI", "PID eq " + pid, "/NH", "/FO", "CSV"], output) == 0 \
 				and not output.is_empty() and str(output[0]).contains("\"%s\"" % pid)
+	if OS.get_name() == "Linux":
+		# procps (ps) is missing from minimal installs; /proc never is.
+		return DirAccess.dir_exists_absolute("/proc/" + pid)
 	return OS.execute("/bin/ps", ["-p", pid], output) == 0
 
 
@@ -241,12 +247,14 @@ func check_disk_space(package_size: int) -> String:
 ## - macOS: `/bin/ps -p <pid> -o comm=` prints the executable's path. Alive
 ##   and running a file under <root>/versions/ means it is the game.
 ## - Windows: `tasklist /FI "PID eq <pid>"` must list TheOldDays.exe.
-## - elsewhere (development on Linux): `kill -0`.
+## - Linux: alive and its argv[0] or /proc/<pid>/exe under <root>/versions/
+##   (see linux_process_is_game).
+## - elsewhere: `kill -0`.
 ## Ceiling: a pid reused by another copy of the game (Windows: any process
-## called TheOldDays.exe; macOS: any binary under this root) reads as "still
-## running" until that one exits. A root given by a different but equivalent
-## path in a later launcher run reads as "not running" on macOS, which the
-## side-by-side layout makes harmless.
+## called TheOldDays.exe; macOS and Linux: any binary under this root) reads
+## as "still running" until that one exits. A root given by a different but
+## equivalent path in a later launcher run reads as "not running" on macOS,
+## which the side-by-side layout makes harmless.
 func is_game_running() -> bool:
 	var run := _load(RUN_FILE, _normal_run).data
 	if run.is_empty():
@@ -263,7 +271,36 @@ func is_game_running() -> bool:
 					or output.is_empty():
 				return false
 			return tasklist_shows_game(str(output[0]), run["pid"])
+		"Linux":
+			return linux_process_is_game(pid, _root.path_join("versions"))
 	return OS.execute("/bin/kill", ["-0", pid], output, true) == 0
+
+
+## True if the Linux process [param pid] is alive and runs an executable under
+## [param versions_dir]. Two witnesses, either is enough:
+## - /proc/<pid>/cmdline: argv[0], the absolute path launch_game passed, as
+##   given (unresolved, like the root). Under an x86_64 emulator (Rosetta in
+##   Docker on a Mac, box64 or FEX on ARM Linux) this is the only one that
+##   names the game.
+## - /proc/<pid>/exe: the executable's resolved path, so the root is resolved
+##   the same way; covers a root under a linked folder.
+static func linux_process_is_game(pid: String, versions_dir: String) -> bool:
+	var proc := DirAccess.open("/proc/" + pid)
+	if proc == null:
+		return false
+	# /proc files report a length of 0: read up to a limit, not get_length().
+	var cmdline := FileAccess.open("/proc/%s/cmdline" % pid, FileAccess.READ)
+	if cmdline != null:
+		var bytes := cmdline.get_buffer(4096)
+		var end := bytes.find(0)  # NUL-separated arguments
+		var argv0 := (bytes.slice(0, end) if end >= 0 else bytes).get_string_from_utf8()
+		if InstallAdapter.is_inside(argv0, versions_dir):
+			return true
+	if proc.is_link("exe"):
+		var resolved := DirAccess.open(versions_dir)
+		var versions := resolved.get_current_dir() if resolved != null else versions_dir
+		return InstallAdapter.is_inside(proc.read_link("exe"), versions)
+	return false
 
 
 ## True if `tasklist /NH /FO CSV` output has a row for [param pid] whose
@@ -453,7 +490,8 @@ func rollback() -> String:
 ##
 ## macOS starts the bundle's executable itself rather than `open`-ing the
 ## bundle, so the pid in run.json is the game's (with `open` it would be the
-## pid of `open`, which exits at once). Windows starts the exe. The game
+## pid of `open`, which exits at once). Windows and Linux start the
+## executable, which loads the voice library lying next to it. The game
 ## inherits the launcher's working directory and environment
 ## (OS.create_process forks/CreateProcess with no directory change); a Godot
 ## game finds its data next to its own executable, so that does not matter.

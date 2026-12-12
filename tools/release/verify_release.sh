@@ -102,7 +102,7 @@ if not packages:
 	bad("packages is empty")
 for key, p in packages.items():
 	where = "packages.%s." % key
-	if key not in ("windows-x86_64", "macos-arm64"):
+	if key not in ("windows-x86_64", "macos-arm64", "linux-x86_64"):
 		bad("unknown platform key \"%s\"" % key)
 	if type(p) is not dict:
 		bad("packages.%s must be an object" % key)
