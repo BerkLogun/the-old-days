@@ -66,7 +66,7 @@ for platform in "$@"; do
 		validate_linux_exe "$OUT/linux/TheOldDaysLauncher.x86_64"
 		chmod 755 "$OUT/linux/TheOldDaysLauncher.x86_64"
 		rm -f "$zip"
-		COPYFILE_DISABLE=1 tar -czf "$zip" -C "$OUT/linux" TheOldDaysLauncher.x86_64
+		COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -czf "$zip" -C "$OUT/linux" TheOldDaysLauncher.x86_64
 		[ "$(tar -tvzf "$zip" | awk '{print $1}')" = "-rwxr-xr-x" ] || die "$zip: the launcher lost its execute bit"
 		;;
 	*)

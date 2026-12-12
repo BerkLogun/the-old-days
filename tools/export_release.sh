@@ -65,6 +65,6 @@ if $LINUX; then
 	rm -f "build/TheOldDays-$VERSION-linux-x86_64.tar.gz"
 	# tar keeps the execute bit, which most zip tools on Linux drop.
 	chmod 755 build/linux/TheOldDays.x86_64
-	COPYFILE_DISABLE=1 tar -czf "build/TheOldDays-$VERSION-linux-x86_64.tar.gz" -C build/linux .
+	COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -czf "build/TheOldDays-$VERSION-linux-x86_64.tar.gz" -C build/linux .
 	echo "  build/TheOldDays-$VERSION-linux-x86_64.tar.gz"
 fi
